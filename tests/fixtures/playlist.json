@@ -1,0 +1,115 @@
+{
+ "first": {
+  "metadata": {
+   "playlistMetadataRenderer": {
+    "title": "Uploads from YouTube"
+   }
+  },
+  "contents": {
+   "sectionListRenderer": {
+    "contents": [
+     {
+      "lockupViewModel": {
+       "contentId": "r-pbRh7Rmdw",
+       "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+       "metadata": {
+        "lockupMetadataViewModel": {
+         "title": {
+          "content": "not everybody can be the talent and the interview...but @trixie can ✨ #ClioAwards"
+         }
+        }
+       }
+      }
+     },
+     {
+      "lockupViewModel": {
+       "contentId": "3OJYzbkP8Vo",
+       "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+       "metadata": {
+        "lockupMetadataViewModel": {
+         "title": {
+          "content": "and now there’s nothing interfering with your ball knowledge"
+         }
+        }
+       }
+      }
+     },
+     {
+      "lockupViewModel": {
+       "contentId": "1rQtO6UVbss",
+       "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+       "metadata": {
+        "lockupMetadataViewModel": {
+         "title": {
+          "content": "Paloma Diamond presents the nominees for @juliansew’s 2026 🏆 see your #YouTubeRecap in the app"
+         }
+        }
+       }
+      }
+     },
+     {
+      "continuationItemViewModel": {
+       "continuationCommand": {
+        "innertubeCommand": {
+         "continuationCommand": {
+          "token": "TOKEN-2",
+          "request": "CONTINUATION_REQUEST_TYPE_BROWSE"
+         }
+        }
+       }
+      }
+     }
+    ]
+   }
+  }
+ },
+ "second": {
+  "contents": {
+   "sectionListRenderer": {
+    "contents": [
+     {
+      "lockupViewModel": {
+       "contentId": "TNwB7bX0pyg",
+       "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+       "metadata": {
+        "lockupMetadataViewModel": {
+         "title": {
+          "content": "what’s Gigi Hadid watching? science and animal videos 🩷 #VSFashionShow"
+         }
+        }
+       }
+      }
+     },
+     {
+      "lockupViewModel": {
+       "contentId": "zinYqcm70zk",
+       "contentType": "LOCKUP_CONTENT_TYPE_VIDEO",
+       "metadata": {
+        "lockupMetadataViewModel": {
+         "title": {
+          "content": "the baddest artists are in LA tonight 🩷#VSFashionShow"
+         }
+        }
+       }
+      }
+     },
+     {
+      "continuationItemViewModel": {
+       "continuationCommand": {
+        "innertubeCommand": {
+         "continuationCommand": {
+          "token": "TOKEN-3",
+          "request": "CONTINUATION_REQUEST_TYPE_BROWSE"
+         }
+        }
+       }
+      }
+     }
+    ]
+   }
+  }
+ },
+ "last": {
+  "responseContext": {}
+ }
+}

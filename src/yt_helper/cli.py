@@ -1,17 +1,17 @@
+import shutil
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Annotated, NoReturn
-from urllib.parse import parse_qs, urlparse, urlunparse
 
 import typer
 
+from yt_helper import transfer, youtube
 from yt_helper.downloader import (
     AudioFormat,
     MediaInfo,
-    PlaylistInfo,
     VideoDownloadError,
     VideoFormat,
     download_audio,
@@ -24,7 +24,9 @@ from yt_helper.downloader import (
 from yt_helper.transcription import (
     TranscriptionError,
     TranscriptionResult,
+    parse_vtt,
     transcribe_media,
+    write_segments,
 )
 
 
@@ -36,13 +38,29 @@ class DownloadMode(StrEnum):
     AUDIO = "audio"
 
 
+class CaptionPolicy(StrEnum):
+    """Which source captions may stand in for speech recognition."""
+
+    MANUAL = "manual"
+    AUTO = "auto"
+    NONE = "none"
+
+
+class TranscriptFormat(StrEnum):
+    TXT = "txt"
+    SRT = "srt"
+
+
 @dataclass(frozen=True)
 class UrlTarget:
-    """Represents the normalized target and how yt-helper should treat it."""
+    """What a URL identifies and the scope this command will work on."""
 
     canonical_url: str
     dedupe_key: str
     is_playlist: bool
+    video_id: str | None = None
+    playlist_id: str | None = None
+    start: float | None = None
 
 
 app = typer.Typer(
@@ -53,6 +71,72 @@ app = typer.Typer(
 )
 
 DEFAULT_OUTPUT_DIR = Path.home() / "Downloads" / "yt-helper"
+
+ModeOption = Annotated[
+    DownloadMode,
+    typer.Option(
+        "--mode",
+        "-m",
+        case_sensitive=False,
+        help="Choose whether to download full video, visual-only, or audio.",
+    ),
+]
+OutputDirOption = Annotated[
+    Path | None,
+    typer.Option(
+        "--output-dir",
+        "-o",
+        file_okay=False,
+        dir_okay=True,
+        writable=True,
+        resolve_path=False,
+        help=(
+            "Directory where downloaded files will be saved. "
+            "Defaults to ~/Downloads/yt-helper"
+        ),
+    ),
+]
+AudioFormatOption = Annotated[
+    AudioFormat,
+    typer.Option(
+        "--audio-format",
+        "-f",
+        case_sensitive=False,
+        help="Audio format used when --mode audio is selected.",
+    ),
+]
+VideoFormatOption = Annotated[
+    VideoFormat,
+    typer.Option(
+        "--video-format",
+        "-v",
+        case_sensitive=False,
+        help=(
+            "Video container used when --mode full-video or visual-only is selected."
+        ),
+    ),
+]
+PlaylistOption = Annotated[
+    bool,
+    typer.Option(
+        "--playlist",
+        help=(
+            "When the URL names both a video and a playlist, process the whole "
+            "playlist instead of that one video."
+        ),
+    ),
+]
+StartOption = Annotated[
+    str | None,
+    typer.Option(
+        "--start",
+        help="Start of the time range (90, 1:30, 1h2m3s). YouTube only.",
+    ),
+]
+EndOption = Annotated[
+    str | None,
+    typer.Option("--end", help="End of the time range. YouTube only."),
+]
 
 
 def _resolve_output_dir(output_dir: Path | None) -> Path:
@@ -94,99 +178,88 @@ def _prompt_for_video_url(initial_value: str | None = None) -> str:
         )
 
 
-def _analyze_url_target(url: str) -> UrlTarget:
-    parsed = urlparse(_clean_url(url))
-    hostname = (parsed.hostname or "").lower()
-    query = parse_qs(parsed.query)
-
-    if hostname in {
-        "youtu.be",
-        "www.youtu.be",
-        "youtube.com",
-        "www.youtube.com",
-        "m.youtube.com",
-        "music.youtube.com",
-    }:
-        playlist_id = query.get("list", [None])[0]
-        if playlist_id:
-            canonical = f"https://www.youtube.com/playlist?list={playlist_id}"
-            return UrlTarget(
-                canonical_url=canonical,
-                dedupe_key=f"youtube-playlist:{playlist_id}",
-                is_playlist=True,
-            )
-
-    if hostname in {"youtu.be", "www.youtu.be"}:
-        video_id = parsed.path.strip("/")
-        if video_id:
-            canonical = f"https://youtu.be/{video_id}"
-            return UrlTarget(
-                canonical_url=canonical,
-                dedupe_key=f"youtube:{video_id}",
-                is_playlist=False,
-            )
-
-    if hostname in {
-        "youtube.com",
-        "www.youtube.com",
-        "m.youtube.com",
-        "music.youtube.com",
-    }:
-        if parsed.path == "/watch":
-            video_id = query.get("v", [None])[0]
-            if video_id:
-                canonical = f"https://www.youtube.com/watch?v={video_id}"
-                return UrlTarget(
-                    canonical_url=canonical,
-                    dedupe_key=f"youtube:{video_id}",
-                    is_playlist=False,
-                )
-
-        path_parts = [part for part in parsed.path.split("/") if part]
-        if len(path_parts) >= 2 and path_parts[0] in {"shorts", "live", "embed"}:
-            video_id = path_parts[1]
-            canonical = f"https://www.youtube.com/watch?v={video_id}"
-            return UrlTarget(
-                canonical_url=canonical,
-                dedupe_key=f"youtube:{video_id}",
-                is_playlist=False,
-            )
-
-    canonical = urlunparse(
-        (
-            parsed.scheme,
-            parsed.netloc,
-            parsed.path,
-            parsed.params,
-            parsed.query,
-            "",
+def _analyze_url_target(url: str, *, whole_playlist: bool = False) -> UrlTarget:
+    """Decide the work scope. A video inside a playlist is that video unless
+    the whole playlist is asked for."""
+    target = youtube.parse_target(_clean_url(url))
+    if target.playlist_id and (whole_playlist or not target.video_id):
+        return UrlTarget(
+            canonical_url=target.playlist_url,
+            dedupe_key=f"youtube-playlist:{target.playlist_id}",
+            is_playlist=True,
+            playlist_id=target.playlist_id,
         )
-    )
+    if target.video_id:
+        return UrlTarget(
+            canonical_url=target.video_url,
+            dedupe_key=f"youtube:{target.video_id}",
+            is_playlist=False,
+            video_id=target.video_id,
+            playlist_id=target.playlist_id,
+            start=target.start,
+        )
     return UrlTarget(
-        canonical_url=canonical,
-        dedupe_key=canonical,
+        canonical_url=target.url,
+        dedupe_key=target.url,
         is_playlist=False,
     )
 
 
-def _normalize_batch_url(url: str) -> tuple[str, str]:
-    target = _analyze_url_target(url)
-    return target.canonical_url, target.dedupe_key
+def _parse_range(
+    start: str | None, end: str | None
+) -> tuple[float | None, float | None]:
+    try:
+        start_seconds = youtube.parse_time(start) if start else None
+        end_seconds = youtube.parse_time(end) if end else None
+    except ValueError as exc:
+        raise typer.BadParameter(str(exc)) from exc
+    if (
+        start_seconds is not None
+        and end_seconds is not None
+        and end_seconds <= start_seconds
+    ):
+        raise typer.BadParameter("--end must be later than --start.")
+    return start_seconds, end_seconds
+
+
+def _render_target(target: UrlTarget, ranged: bool) -> None:
+    typer.echo(f"Source URL: {target.canonical_url}")
+    if target.is_playlist:
+        typer.echo("Detected target type: playlist")
+    elif target.playlist_id:
+        typer.echo("The link is part of a playlist; pass --playlist to process it all.")
+    if target.start and not ranged:
+        typer.echo(
+            f"The link points at {target.start:.0f}s; pass --start to cut from there."
+        )
+
+
+def _warn(message: str) -> None:
+    typer.secho(message, fg=typer.colors.YELLOW)
+
+
+def _render_stats(started: float) -> None:
+    stats = transfer.stats
+    if not stats["requests"]:
+        return
+    typer.echo(
+        f"Stats: {time.monotonic() - started:.1f}s elapsed | "
+        f"{stats['requests']} requests | "
+        f"{stats['bytes'] / 1048576:.1f} MiB fetched | "
+        f"{stats['reused'] / 1048576:.1f} MiB reused"
+    )
 
 
 def _queue_batch_url(url: str, urls: list[str], seen_urls: set[str]) -> None:
-    canonical_url, dedupe_key = _normalize_batch_url(url)
-    if dedupe_key in seen_urls:
-        typer.secho(
-            f"Skipping duplicate URL: {canonical_url}",
-            fg=typer.colors.YELLOW,
-        )
+    target = _analyze_url_target(url)
+    if target.dedupe_key in seen_urls:
+        _warn(f"Skipping duplicate URL: {target.canonical_url}")
         return
 
-    seen_urls.add(dedupe_key)
-    urls.append(canonical_url)
+    seen_urls.add(target.dedupe_key)
+    urls.append(target.canonical_url)
     typer.secho(
-        f"Queued URL #{len(urls)}: {canonical_url}",
+        f"Queued URL #{len(urls)}: {target.canonical_url}",
         fg=typer.colors.GREEN,
     )
 
@@ -224,95 +297,299 @@ def _handle_transcription_error(exc: TranscriptionError) -> NoReturn:
     raise typer.Exit(code=1) from exc
 
 
-def _execute_downloader(
-    *,
-    downloader: Callable[..., Path | None],
+# --- one video or URL -------------------------------------------------------
+
+
+def _download_with_yt_dlp(
     url: str,
     output_dir: Path,
-    is_playlist: bool = False,
-    audio_format: AudioFormat | None = None,
-    video_format: VideoFormat | None = None,
-) -> Path | None:
-    kwargs: dict[str, AudioFormat | VideoFormat | bool] = {
-        "is_playlist": is_playlist,
-    }
-    if audio_format is not None:
-        kwargs["audio_format"] = audio_format
-    if video_format is not None:
-        kwargs["video_format"] = video_format
-    return downloader(url, output_dir, **kwargs)
-
-
-def _resolve_download_plan(
     mode: DownloadMode,
-) -> tuple[Callable[..., Path | None], str, str]:
-    if mode is DownloadMode.FULL_VIDEO:
-        return (
-            download_video,
-            "Video download complete.",
-            "Downloading the best available video with audio.",
+    audio_format: AudioFormat,
+    video_format: VideoFormat,
+    *,
+    is_playlist: bool = False,
+) -> Path | None:
+    if mode is DownloadMode.AUDIO:
+        return download_audio(
+            url, output_dir, audio_format=audio_format, is_playlist=is_playlist
         )
-
-    if mode is DownloadMode.VISUAL_ONLY:
-        return (
-            download_video_only,
-            "Visual-only download complete.",
-            "Downloading the best available video stream without audio.",
-        )
-
-    return (
-        download_audio,
-        "Audio download complete.",
-        "Downloading audio only from the provided video.",
+    downloader = (
+        download_video if mode is DownloadMode.FULL_VIDEO else download_video_only
+    )
+    return downloader(
+        url, output_dir, video_format=video_format, is_playlist=is_playlist
     )
 
 
-def _run_media_download(
+def _with_fallback[T](
+    own: Callable[[], T],
+    fallback: Callable[[], T],
     *,
-    url: str | None,
-    output_dir: Path | None,
-    heading: str,
-    summary: str,
-    downloader: Callable[..., Path | None],
-    completion_message: str,
-    audio_format: AudioFormat | None = None,
-    video_format: VideoFormat | None = None,
-) -> None:
-    resolved_url = _prompt_for_video_url(url)
-    target = _analyze_url_target(resolved_url)
-    resolved_output_dir = _resolve_output_dir(output_dir)
+    ranged: bool,
+) -> T:
+    """Run the own YouTube path; hand over to yt-dlp when it cannot serve.
 
-    typer.echo()
-    typer.secho("yt-helper", fg=typer.colors.CYAN, bold=True)
-    typer.echo(summary)
-    typer.echo(f"Source URL: {target.canonical_url}")
-    if target.is_playlist:
-        typer.echo("Detected target type: playlist")
-    typer.echo(f"Output directory: {resolved_output_dir}")
-    if audio_format is not None:
-        typer.echo(f"Audio format: {audio_format.value}")
-    if video_format is not None:
-        typer.echo(f"Video format: {video_format.value}")
-    typer.echo()
-
+    Missing content is final, and time ranges exist only on the own path.
+    """
     try:
-        downloaded_file = _execute_downloader(
-            downloader=downloader,
-            url=target.canonical_url,
-            output_dir=resolved_output_dir,
-            is_playlist=target.is_playlist,
-            audio_format=audio_format,
-            video_format=video_format,
-        )
+        return own()
+    except youtube.ContentUnavailable:
+        raise
     except VideoDownloadError as exc:
-        _handle_download_error(exc)
+        if ranged:
+            raise
+        _warn(f"Own YouTube path could not serve this ({exc}); trying yt-dlp.")
+        return fallback()
 
+
+_PURPOSES = {
+    DownloadMode.FULL_VIDEO: "video",
+    DownloadMode.VISUAL_ONLY: "visual",
+    DownloadMode.AUDIO: "audio",
+}
+
+
+def _download_one(
+    target: UrlTarget,
+    output_dir: Path,
+    mode: DownloadMode,
+    audio_format: AudioFormat,
+    video_format: VideoFormat,
+    start: float | None = None,
+    end: float | None = None,
+) -> Path | None:
+    ranged = start is not None or end is not None
+
+    def with_yt_dlp() -> Path | None:
+        return _download_with_yt_dlp(
+            target.canonical_url, output_dir, mode, audio_format, video_format
+        )
+
+    if target.video_id is None:
+        if ranged:
+            raise VideoDownloadError("Time ranges are only supported for YouTube.")
+        return with_yt_dlp()
+
+    container = (audio_format if mode is DownloadMode.AUDIO else video_format).value
+    return _with_fallback(
+        lambda: youtube.download(
+            target.video_id,
+            output_dir,
+            _PURPOSES[mode],
+            container,
+            start=start,
+            end=end,
+        ),
+        with_yt_dlp,
+        ranged=ranged,
+    )
+
+
+@dataclass(frozen=True)
+class _TranscribeOptions:
+    start: float | None = None
+    end: float | None = None
+    language: str | None = None
+    captions: CaptionPolicy = CaptionPolicy.MANUAL
+    fmt: TranscriptFormat = TranscriptFormat.TXT
+    align: bool = True
+    fill_gaps: bool = False
+
+
+def _transcribe_with_yt_dlp(
+    url: str,
+    output_dir: Path,
+    output_path: Path | None,
+    options: _TranscribeOptions,
+) -> TranscriptionResult:
+    """yt-dlp path: source subtitles parsed into segments, else recognition."""
+    fmt = options.fmt.value
+    scratch = youtube.CACHE_DIR / "yt-dlp"
+    native_subtitles = (
+        None
+        if options.captions is CaptionPolicy.NONE
+        else download_native_subtitles(url, scratch, options.language)
+    )
+    if native_subtitles is not None:
+        subtitle_path = native_subtitles.output_path
+        segments = parse_vtt(
+            subtitle_path.read_text(encoding="utf-8"),
+            f"manual captions ({native_subtitles.language})",
+        )
+        subtitle_path.unlink(missing_ok=True)
+        if segments:
+            # "Title [id].en.vtt" -> "Title [id].txt"
+            stem = Path(subtitle_path.stem).stem
+            destination = output_path or output_dir / f"{stem}.{fmt}"
+            write_segments(segments, destination, fmt)
+            return TranscriptionResult(
+                output_path=destination,
+                source="native subtitles",
+                language=native_subtitles.language,
+            )
+
+    # Kept outside a temp dir: a failed recognition must not cost the download.
+    downloaded_audio = download_audio(url, scratch, audio_format=None)
+    if downloaded_audio is None:
+        raise TranscriptionError(
+            "Audio download completed, but no audio file path was returned."
+        )
+    result = transcribe_media(
+        downloaded_audio,
+        output_path=output_path or output_dir / f"{downloaded_audio.stem}.{fmt}",
+        fmt=fmt,
+        align=options.align,
+    )
+    downloaded_audio.unlink(missing_ok=True)
+    return result
+
+
+def _transcribe_one(
+    target: UrlTarget,
+    output_dir: Path,
+    output_path: Path | None,
+    options: _TranscribeOptions,
+) -> TranscriptionResult:
+    ranged = options.start is not None or options.end is not None
+
+    def with_yt_dlp() -> TranscriptionResult:
+        return _transcribe_with_yt_dlp(
+            target.canonical_url, output_dir, output_path, options
+        )
+
+    if target.video_id is None:
+        if ranged:
+            raise VideoDownloadError("Time ranges are only supported for YouTube.")
+        return with_yt_dlp()
+
+    return _with_fallback(
+        lambda: youtube.transcribe(
+            target.video_id,
+            output_dir,
+            output_path,
+            start=options.start,
+            end=options.end,
+            language=options.language,
+            captions=options.captions.value,
+            fmt=options.fmt.value,
+            align=options.align,
+            fill_gaps=options.fill_gaps,
+            notify=typer.echo,
+        ),
+        with_yt_dlp,
+        ranged=ranged,
+    )
+
+
+# --- playlists --------------------------------------------------------------
+
+
+def _run_playlist[T](
+    playlist_id: str,
+    work: Callable[[UrlTarget], T],
+    report: Callable[[T], None],
+    seen: set[str],
+) -> tuple[int, int] | None:
+    """Work through a playlist as its pages arrive.
+
+    Returns (succeeded, failed), or None when the playlist could not be
+    listed by the own path. `seen` carries video ids across playlists so a
+    video shared by several lists is processed once.
+    """
+    try:
+        title, items = youtube.open_playlist(playlist_id)
+    except youtube.ContentUnavailable:
+        raise
+    except VideoDownloadError as exc:
+        _warn(f"Own playlist listing failed ({exc}); trying yt-dlp.")
+        return None
+
+    typer.echo(f"Playlist: {title}")
     typer.echo()
-    typer.secho(heading, fg=typer.colors.GREEN, bold=True)
-    if downloaded_file is not None:
-        typer.echo(f"Saved to: {downloaded_file}")
-    else:
-        typer.echo(completion_message.format(output_dir=resolved_output_dir))
+    succeeded = failed = 0
+    for item in items:
+        typer.secho(f"[{item.position}] {item.title}", fg=typer.colors.CYAN, bold=True)
+        if not item.available:
+            failed += 1
+            typer.echo("Unavailable; skipped.")
+            continue
+        if item.video_id in seen:
+            typer.echo("Already processed in this session; skipped.")
+            continue
+        seen.add(item.video_id)
+        try:
+            result = work(_analyze_url_target(f"https://youtu.be/{item.video_id}"))
+        except (VideoDownloadError, TranscriptionError) as exc:
+            failed += 1
+            typer.secho("Failed.", fg=typer.colors.RED, bold=True)
+            typer.echo(str(exc))
+            typer.echo()
+            continue
+
+        succeeded += 1
+        typer.secho("Completed.", fg=typer.colors.GREEN, bold=True)
+        report(result)
+        typer.echo()
+
+    typer.secho("Playlist finished.", fg=typer.colors.GREEN, bold=True)
+    typer.echo(f"Successful: {succeeded}")
+    typer.echo(f"Failed: {failed}")
+    return succeeded, failed
+
+
+def _report_download(output_dir: Path) -> Callable[[Path | None], None]:
+    def report(path: Path | None) -> None:
+        typer.echo(
+            f"Saved to: {path}" if path else f"Files were saved in: {output_dir}"
+        )
+
+    return report
+
+
+def _download_target(
+    target: UrlTarget,
+    output_dir: Path,
+    mode: DownloadMode,
+    audio_format: AudioFormat,
+    video_format: VideoFormat,
+    seen: set[str],
+    start: float | None = None,
+    end: float | None = None,
+) -> bool:
+    """Download a video or a whole playlist; True if anything succeeded."""
+    report = _report_download(output_dir)
+    if not target.is_playlist:
+        report(
+            _download_one(
+                target, output_dir, mode, audio_format, video_format, start, end
+            )
+        )
+        return True
+
+    counts = _run_playlist(
+        target.playlist_id or "",
+        lambda item: _download_one(
+            item, output_dir, mode, audio_format, video_format, start, end
+        ),
+        report,
+        seen,
+    )
+    if counts is None:
+        report(
+            _download_with_yt_dlp(
+                target.canonical_url,
+                output_dir,
+                mode,
+                audio_format,
+                video_format,
+                is_playlist=True,
+            )
+        )
+        return True
+    return counts[0] > 0
+
+
+# --- info -------------------------------------------------------------------
 
 
 def _format_filesize_mib(size_bytes: int | None) -> str:
@@ -358,6 +635,54 @@ def _render_media_info(info: MediaInfo, source_url: str) -> None:
         )
 
 
+# What each command would fetch with its default options.
+_INFO_PLANS = (
+    ("download (full-video, mp4)", "video", "mp4"),
+    ("download --mode visual-only", "visual", "mp4"),
+    ("download --mode audio -f m4a", "audio", "m4a"),
+    ("download --mode audio -f wav", "audio", "wav"),
+    ("transcribe (speech recognition)", "asr", "m4a"),
+)
+
+
+def _render_youtube_info(video: youtube.Video, source_url: str) -> None:
+    typer.echo()
+    typer.secho("yt-helper", fg=typer.colors.CYAN, bold=True)
+    typer.echo("Fetched media information.")
+    typer.echo(f"Source URL: {source_url}")
+    typer.echo(f"Title: {video.title}")
+    typer.echo(f"Duration: {_format_duration_for_info(int(video.duration))}")
+    typer.echo(f"Uploader / channel: {video.uploader or 'Unknown'}")
+    captions = ", ".join(f"{t.language} ({t.kind})" for t in video.captions)
+    typer.echo(f"Captions: {captions or 'None'}")
+    typer.echo()
+    typer.secho("What each command would download", fg=typer.colors.CYAN, bold=True)
+    for label, purpose, container in _INFO_PLANS:
+        try:
+            plan = youtube.make_plan(video, purpose, container)
+        except VideoDownloadError as exc:
+            typer.echo(f"- {label}: {exc}")
+            continue
+        streams = " + ".join(
+            stream.label for stream in (plan.video, plan.audio) if stream is not None
+        )
+        work = "copy" if plan.copy_video and plan.copy_audio else "re-encode"
+        typer.echo(
+            f"- {label}: {streams} | "
+            f"{_format_filesize_mib(plan.download_bytes)} | {work}"
+        )
+    typer.echo()
+    typer.secho("Available streams", fg=typer.colors.CYAN, bold=True)
+    for stream in video.streams:
+        typer.echo(
+            f"- {stream.itag} | .{stream.container} | {stream.kind} | "
+            f"{stream.label} | {_format_filesize_mib(stream.size)}"
+        )
+
+
+# --- commands ---------------------------------------------------------------
+
+
 @app.callback(invoke_without_command=True)
 def main_callback(ctx: typer.Context) -> None:
     """Run the default download flow when no subcommand is given."""
@@ -377,9 +702,19 @@ def info(
         ),
     ] = None,
 ) -> None:
-    """Show media metadata and available formats before downloading."""
+    """Show media metadata and what each command would download."""
     resolved_url = _prompt_for_video_url(url)
+    target = _analyze_url_target(resolved_url)
     try:
+        if target.video_id is not None:
+            video = _with_fallback(
+                lambda: youtube.fetch_video(target.video_id),
+                lambda: None,
+                ranged=False,
+            )
+            if video is not None:
+                _render_youtube_info(video, target.canonical_url)
+                return
         media_info = fetch_media_info(resolved_url)
     except VideoDownloadError as exc:
         _handle_download_error(exc)
@@ -398,64 +733,54 @@ def download(
             ),
         ),
     ] = None,
-    mode: Annotated[
-        DownloadMode,
-        typer.Option(
-            "--mode",
-            "-m",
-            case_sensitive=False,
-            help="Choose whether to download full video, visual-only, or audio.",
-        ),
-    ] = DownloadMode.FULL_VIDEO,
-    output_dir: Annotated[
-        Path | None,
-        typer.Option(
-            "--output-dir",
-            "-o",
-            file_okay=False,
-            dir_okay=True,
-            writable=True,
-            resolve_path=False,
-            help=(
-                "Directory where downloaded files will be saved. "
-                "Defaults to ~/Downloads/yt-helper"
-            ),
-        ),
-    ] = None,
-    audio_format: Annotated[
-        AudioFormat,
-        typer.Option(
-            "--audio-format",
-            "-f",
-            case_sensitive=False,
-            help="Audio format used when --mode audio is selected.",
-        ),
-    ] = AudioFormat.WAV,
-    video_format: Annotated[
-        VideoFormat,
-        typer.Option(
-            "--video-format",
-            "-v",
-            case_sensitive=False,
-            help=(
-                "Video container used when --mode full-video or visual-only "
-                "is selected."
-            ),
-        ),
-    ] = VideoFormat.MP4,
+    mode: ModeOption = DownloadMode.FULL_VIDEO,
+    output_dir: OutputDirOption = None,
+    audio_format: AudioFormatOption = AudioFormat.WAV,
+    video_format: VideoFormatOption = VideoFormat.MP4,
+    playlist: PlaylistOption = False,
+    start: StartOption = None,
+    end: EndOption = None,
 ) -> None:
     """Download media using a single command with explicit output mode."""
-    downloader, heading, summary = _resolve_download_plan(mode)
-    _run_media_download(
-        url=url,
-        output_dir=output_dir,
-        heading=heading,
-        summary=summary,
-        downloader=downloader,
-        completion_message="Files were saved in: {output_dir}",
-        audio_format=audio_format if mode is DownloadMode.AUDIO else None,
-        video_format=video_format if mode is not DownloadMode.AUDIO else None,
-    )
+    start_seconds, end_seconds = _parse_range(start, end)
+    ranged = start_seconds is not None or end_seconds is not None
+    target = _analyze_url_target(_prompt_for_video_url(url), whole_playlist=playlist)
+    resolved_output_dir = _resolve_output_dir(output_dir)
+
+    typer.echo()
+    typer.secho("yt-helper", fg=typer.colors.CYAN, bold=True)
+    typer.echo(f"Mode: {mode.value}")
+    _render_target(target, ranged)
+    typer.echo(f"Output directory: {resolved_output_dir}")
+    if mode is DownloadMode.AUDIO:
+        typer.echo(f"Audio format: {audio_format.value}")
+    else:
+        typer.echo(f"Video format: {video_format.value}")
+    if ranged and mode is not DownloadMode.AUDIO:
+        typer.echo(
+            "Video is copied, so it starts at the segment boundary before --start."
+        )
+    typer.echo()
+
+    started = time.monotonic()
+    try:
+        succeeded = _download_target(
+            target,
+            resolved_output_dir,
+            mode,
+            audio_format,
+            video_format,
+            set(),
+            start_seconds,
+            end_seconds,
+        )
+    except VideoDownloadError as exc:
+        _handle_download_error(exc)
+
+    _render_stats(started)
+    if not succeeded:
+        raise typer.Exit(code=1)
+    typer.secho("Download complete.", fg=typer.colors.GREEN, bold=True)
 
 
 @app.command()
@@ -469,73 +794,27 @@ def batch(
             ),
         ),
     ] = None,
-    mode: Annotated[
-        DownloadMode,
-        typer.Option(
-            "--mode",
-            "-m",
-            case_sensitive=False,
-            help="Choose whether to batch download full video, visual-only, or audio.",
-        ),
-    ] = DownloadMode.FULL_VIDEO,
-    output_dir: Annotated[
-        Path | None,
-        typer.Option(
-            "--output-dir",
-            "-o",
-            file_okay=False,
-            dir_okay=True,
-            writable=True,
-            resolve_path=False,
-            help=(
-                "Directory where downloaded files will be saved. "
-                "Defaults to ~/Downloads/yt-helper"
-            ),
-        ),
-    ] = None,
-    audio_format: Annotated[
-        AudioFormat,
-        typer.Option(
-            "--audio-format",
-            "-f",
-            case_sensitive=False,
-            help="Audio format used when --mode audio is selected.",
-        ),
-    ] = AudioFormat.WAV,
-    video_format: Annotated[
-        VideoFormat,
-        typer.Option(
-            "--video-format",
-            "-v",
-            case_sensitive=False,
-            help=(
-                "Video container used when --mode full-video or visual-only "
-                "is selected."
-            ),
-        ),
-    ] = VideoFormat.MP4,
+    mode: ModeOption = DownloadMode.FULL_VIDEO,
+    output_dir: OutputDirOption = None,
+    audio_format: AudioFormatOption = AudioFormat.WAV,
+    video_format: VideoFormatOption = VideoFormat.MP4,
 ) -> None:
     """Collect multiple URLs interactively, then process them as one batch."""
     urls = _collect_batch_urls(first_url)
     resolved_output_dir = _resolve_output_dir(output_dir)
-    downloader, _, summary = _resolve_download_plan(mode)
-    batch_audio_format = audio_format if mode is DownloadMode.AUDIO else None
-    batch_video_format = video_format if mode is not DownloadMode.AUDIO else None
 
     typer.echo()
     typer.secho("yt-helper", fg=typer.colors.CYAN, bold=True)
     typer.echo("Starting batch download.")
-    typer.echo(summary)
+    typer.echo(f"Mode: {mode.value}")
     typer.echo(f"Queued URLs: {len(urls)}")
     typer.echo(f"Output directory: {resolved_output_dir}")
-    if batch_audio_format is not None:
-        typer.echo(f"Audio format: {batch_audio_format.value}")
-    if batch_video_format is not None:
-        typer.echo(f"Video format: {batch_video_format.value}")
     typer.echo()
 
+    started = time.monotonic()
     success_count = 0
     failure_count = 0
+    seen: set[str] = set()  # videos reached through any queued playlist
     for index, queued_url in enumerate(urls, start=1):
         target = _analyze_url_target(queued_url)
         typer.secho(
@@ -543,114 +822,39 @@ def batch(
             fg=typer.colors.CYAN,
             bold=True,
         )
-        if target.is_playlist:
-            typer.echo("Detected target type: playlist")
+        if target.video_id is not None and target.video_id in seen:
+            typer.echo("Already processed in this session; skipped.")
+            continue
+        seen.add(target.video_id or target.dedupe_key)
         try:
-            downloaded_file = _execute_downloader(
-                downloader=downloader,
-                url=target.canonical_url,
-                output_dir=resolved_output_dir,
-                is_playlist=target.is_playlist,
-                audio_format=batch_audio_format,
-                video_format=batch_video_format,
+            succeeded = _download_target(
+                target, resolved_output_dir, mode, audio_format, video_format, seen
             )
         except VideoDownloadError as exc:
+            succeeded = False
+            typer.echo(str(exc))
+
+        if succeeded:
+            success_count += 1
+            typer.secho("Completed.", fg=typer.colors.GREEN, bold=True)
+        else:
             failure_count += 1
             typer.secho("Failed.", fg=typer.colors.RED, bold=True)
-            typer.echo(str(exc))
-            typer.echo()
-            continue
-
-        success_count += 1
-        typer.secho("Completed.", fg=typer.colors.GREEN, bold=True)
-        if downloaded_file is not None:
-            typer.echo(f"Saved to: {downloaded_file}")
-        else:
-            typer.echo(f"Files were saved in: {resolved_output_dir}")
         typer.echo()
 
+    _render_stats(started)
     typer.secho("Batch download finished.", fg=typer.colors.GREEN, bold=True)
     typer.echo(f"Successful: {success_count}")
     typer.echo(f"Failed: {failure_count}")
 
 
-def _transcribe_url(
-    url: str,
-    output_dir: Path,
-    output_path: Path | None = None,
-) -> TranscriptionResult:
-    """Transcribe one URL; `output_path`, when given, must already be resolved."""
-    native_subtitles = download_native_subtitles(url, output_dir)
-    if native_subtitles is not None:
-        subtitle_path = native_subtitles.output_path
-        if output_path is not None:
-            output_path.parent.mkdir(parents=True, exist_ok=True)
-            output_path.write_text(
-                subtitle_path.read_text(encoding="utf-8"),
-                encoding="utf-8",
-            )
-            subtitle_path = output_path
-        return TranscriptionResult(
-            output_path=subtitle_path,
-            source="native subtitles",
-            language=native_subtitles.language,
-        )
-
-    with TemporaryDirectory(prefix="yt-helper-transcribe-") as temp_dir:
-        downloaded_audio = download_audio(
-            url,
-            Path(temp_dir),
-            audio_format=AudioFormat.WAV,
-        )
-        if downloaded_audio is None:
-            raise TranscriptionError(
-                "Audio download completed, but no audio file path was returned."
-            )
-
-        return transcribe_media(
-            downloaded_audio,
-            output_path=output_path or output_dir / f"{downloaded_audio.stem}.txt",
-        )
-
-
 def _render_transcription_details(result: TranscriptionResult) -> None:
     typer.echo(f"Source: {result.source}")
     if result.language is not None:
-        typer.echo(f"Detected language(s): {result.language}")
+        typer.echo(f"Language(s): {result.language}")
     if result.device_label is not None:
         typer.echo(f"Accelerator: {result.device_label}")
     typer.echo(f"Saved to: {result.output_path}")
-
-
-def _transcribe_playlist(playlist: PlaylistInfo, output_dir: Path) -> bool:
-    typer.echo(f"Playlist: {playlist.title}")
-    typer.echo(f"Videos: {len(playlist.entries)}")
-    typer.echo()
-
-    success_count = 0
-    for position, entry in enumerate(playlist.entries, start=1):
-        typer.secho(
-            f"[{position}/{len(playlist.entries)}] {entry.title}",
-            fg=typer.colors.CYAN,
-            bold=True,
-        )
-        try:
-            result = _transcribe_url(entry.url, output_dir)
-        except (VideoDownloadError, TranscriptionError) as exc:
-            typer.secho("Failed.", fg=typer.colors.RED, bold=True)
-            typer.echo(str(exc))
-            typer.echo()
-            continue
-
-        success_count += 1
-        typer.secho("Completed.", fg=typer.colors.GREEN, bold=True)
-        _render_transcription_details(result)
-        typer.echo()
-
-    typer.secho("Playlist transcription finished.", fg=typer.colors.GREEN, bold=True)
-    typer.echo(f"Successful: {success_count}")
-    typer.echo(f"Failed: {len(playlist.entries) - success_count}")
-    return success_count > 0
 
 
 @app.command()
@@ -674,7 +878,7 @@ def transcribe(
             writable=True,
             resolve_path=False,
             help=(
-                "Directory where transcript text files will be saved. "
+                "Directory where transcripts will be saved. "
                 "Defaults to ~/Downloads/yt-helper"
             ),
         ),
@@ -689,15 +893,69 @@ def transcribe(
             writable=True,
             resolve_path=False,
             help=(
-                "Text file path for the transcript. Defaults to a .txt file "
-                "named after the downloaded audio. Not available for playlists."
+                "File path for the transcript. Defaults to a file named after "
+                "the video. Not available for playlists."
             ),
         ),
     ] = None,
+    playlist: PlaylistOption = False,
+    start: StartOption = None,
+    end: EndOption = None,
+    language: Annotated[
+        str | None,
+        typer.Option(
+            "--lang",
+            help=(
+                "Caption language to use (e.g. en, zh-TW). Defaults to the "
+                "language spoken in the video."
+            ),
+        ),
+    ] = None,
+    captions: Annotated[
+        CaptionPolicy,
+        typer.Option(
+            "--captions",
+            case_sensitive=False,
+            help=(
+                "Captions that may replace speech recognition: manual (human "
+                "made), auto (also YouTube's generated ones), or none."
+            ),
+        ),
+    ] = CaptionPolicy.MANUAL,
+    fmt: Annotated[
+        TranscriptFormat,
+        typer.Option("--format", case_sensitive=False, help="Transcript format."),
+    ] = TranscriptFormat.TXT,
+    align: Annotated[
+        bool,
+        typer.Option(
+            "--align/--no-align",
+            help=(
+                "Align recognised text to the audio. --no-align is faster and "
+                "marks its estimated times with ~."
+            ),
+        ),
+    ] = True,
+    fill_gaps: Annotated[
+        bool,
+        typer.Option(
+            "--fill-gaps",
+            help="Recognise speech in long stretches the captions leave empty.",
+        ),
+    ] = False,
 ) -> None:
     """Transcribe one video or every video in a playlist."""
-    resolved_url = _prompt_for_video_url(url)
-    target = _analyze_url_target(resolved_url)
+    start_seconds, end_seconds = _parse_range(start, end)
+    options = _TranscribeOptions(
+        start=start_seconds,
+        end=end_seconds,
+        language=language,
+        captions=captions,
+        fmt=fmt,
+        align=align,
+        fill_gaps=fill_gaps,
+    )
+    target = _analyze_url_target(_prompt_for_video_url(url), whole_playlist=playlist)
     resolved_output_dir = _resolve_output_dir(output_dir)
 
     if target.is_playlist and output_path is not None:
@@ -712,30 +970,37 @@ def transcribe(
 
     typer.echo()
     typer.secho("yt-helper", fg=typer.colors.CYAN, bold=True)
-    typer.echo("Trying native subtitles first, then falling back to Qwen ASR.")
-    typer.echo(f"Source URL: {target.canonical_url}")
-    if target.is_playlist:
-        typer.echo("Detected target type: playlist")
+    typer.echo("Using source captions where they are good, Qwen ASR otherwise.")
+    _render_target(target, start_seconds is not None or end_seconds is not None)
     typer.echo(f"Transcript directory: {resolved_output_dir}")
     if resolved_output_path is not None:
         typer.echo(f"Output file: {resolved_output_path}")
     typer.echo()
 
+    started = time.monotonic()
     if target.is_playlist:
         try:
-            playlist = fetch_playlist_info(target.canonical_url)
+            counts = _run_playlist(
+                target.playlist_id or "",
+                lambda item: _transcribe_one(item, resolved_output_dir, None, options),
+                _render_transcription_details,
+                set(),
+            )
+            if counts is None:
+                counts = _transcribe_playlist_with_yt_dlp(
+                    target.canonical_url, resolved_output_dir, options
+                )
         except VideoDownloadError as exc:
             _handle_download_error(exc)
 
-        if not _transcribe_playlist(playlist, resolved_output_dir):
+        _render_stats(started)
+        if not counts[0]:
             raise typer.Exit(code=1)
         return
 
     try:
-        result = _transcribe_url(
-            target.canonical_url,
-            resolved_output_dir,
-            resolved_output_path,
+        result = _transcribe_one(
+            target, resolved_output_dir, resolved_output_path, options
         )
     except VideoDownloadError as exc:
         _handle_download_error(exc)
@@ -745,6 +1010,121 @@ def transcribe(
     typer.echo()
     typer.secho("Transcription complete.", fg=typer.colors.GREEN, bold=True)
     _render_transcription_details(result)
+    _render_stats(started)
+
+
+def _transcribe_playlist_with_yt_dlp(
+    url: str,
+    output_dir: Path,
+    options: _TranscribeOptions,
+) -> tuple[int, int]:
+    playlist = fetch_playlist_info(url)
+    succeeded = 0
+    for position, entry in enumerate(playlist.entries, start=1):
+        typer.secho(
+            f"[{position}/{len(playlist.entries)}] {entry.title}",
+            fg=typer.colors.CYAN,
+            bold=True,
+        )
+        try:
+            result = _transcribe_one(
+                _analyze_url_target(entry.url), output_dir, None, options
+            )
+        except (VideoDownloadError, TranscriptionError) as exc:
+            typer.secho("Failed.", fg=typer.colors.RED, bold=True)
+            typer.echo(str(exc))
+            continue
+        succeeded += 1
+        _render_transcription_details(result)
+    return succeeded, len(playlist.entries) - succeeded
+
+
+@app.command()
+def check(
+    url: Annotated[str, typer.Argument(help="YouTube video or playlist URL.")],
+) -> None:
+    """Compare the own YouTube path with yt-dlp and probe the chosen streams.
+
+    Either side can be wrong; a mismatch is something to look at, not a
+    verdict. Use it after YouTube changes or before trusting a new client.
+    """
+    target = _analyze_url_target(_clean_url(url))
+    problems = 0
+
+    def row(label: str, own: object, reference: object, same: bool) -> None:
+        nonlocal problems
+        problems += not same
+        typer.secho(
+            f"{'ok  ' if same else 'DIFF'} {label}: own={own!r} yt-dlp={reference!r}",
+            fg=typer.colors.GREEN if same else typer.colors.RED,
+        )
+
+    try:
+        if target.is_playlist:
+            _, items = youtube.open_playlist(target.playlist_id or "")
+            own_ids = [item.video_id for item in items if item.available]
+            reference_ids = [
+                _analyze_url_target(entry.url).video_id
+                for entry in fetch_playlist_info(target.canonical_url).entries
+            ]
+            row("playlist length", len(own_ids), len(reference_ids), True)
+            row(
+                "playlist order",
+                own_ids[:3],
+                reference_ids[:3],
+                own_ids == reference_ids,
+            )
+        elif target.video_id is not None:
+            video = youtube.fetch_video(target.video_id, refresh=True)
+            reference = fetch_media_info(target.canonical_url)
+            typer.echo(f"Client: {video.client}")
+            row("title", video.title, reference.title, video.title == reference.title)
+            row(
+                "duration",
+                int(video.duration),
+                reference.duration_seconds,
+                abs(video.duration - (reference.duration_seconds or 0)) <= 1,
+            )
+            row(
+                "captions",
+                bool(video.captions),
+                reference.subtitles_available,
+                bool(video.captions) == reference.subtitles_available,
+            )
+            plan = youtube.make_plan(video, "video", "mp4")
+            for stream in (plan.video, plan.audio):
+                if stream is None:
+                    continue
+                transfer.http_request(
+                    stream.url, headers=video.headers, byte_range=(0, 1023)
+                )
+                typer.secho(
+                    f"ok   stream {stream.itag} ({stream.label}) delivers bytes",
+                    fg=typer.colors.GREEN,
+                )
+        else:
+            raise typer.BadParameter("check only understands YouTube URLs.")
+    except VideoDownloadError as exc:
+        _handle_download_error(exc)
+
+    if problems:
+        raise typer.Exit(code=1)
+
+
+@app.command()
+def cache(
+    clear: Annotated[
+        bool,
+        typer.Option("--clear", help="Delete all cached media and results."),
+    ] = False,
+) -> None:
+    """Show or clear reusable intermediate results (audio, ASR units, routes)."""
+    root = youtube.CACHE_DIR
+    size = sum(path.stat().st_size for path in root.rglob("*") if path.is_file())
+    typer.echo(f"Cache: {root} ({_format_filesize_mib(size)})")
+    if clear and root.is_dir():
+        shutil.rmtree(root)
+        typer.echo("Cleared.")
 
 
 def main() -> None:

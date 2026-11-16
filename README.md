@@ -1,74 +1,153 @@
 # yt-helper
 
-[![uv](https://img.shields.io/badge/managed%20with-uv-DE5FE9)](https://github.com/astral-sh/uv)
-[![yt-dlp](https://img.shields.io/badge/powered%20by-yt--dlp-111111)](https://github.com/yt-dlp/yt-dlp)
-[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
-
-`yt-helper` is a command-line tool for downloading YouTube media and turning spoken content into timestamped plain-text transcripts.
-
-## Overview
-
-| Area | What it does |
-| --- | --- |
-| Download modes | Download full video, video-only streams, or audio-only files, including playlist URLs. |
-| Output formats | Export video as `mp4`, `mkv`, or `webm`, and audio as `wav`, `flac`, `m4a`, or `mp3`. |
-| Reliability | Resume interrupted downloads and retry unstable transfers through `yt-dlp`. |
-| Guided CLI | Prompt interactively for a URL when one is not provided. |
-| Media inspection | Show title, duration, uploader, subtitle availability, estimated size, and available formats before downloading. |
-| Batch workflow | Queue multiple URLs in one session and skip duplicates automatically. |
-| Transcription | Transcribe individual videos or complete playlists, preferring native subtitles before Qwen3-ASR with automatic mixed-language detection. |
-| Acceleration | Use CUDA automatically for transcription when it is available. |
-
-The Qwen backend leaves language selection on automatic detection instead of
-forcing one language for the whole recording. This preserves Chinese/English
-code-switching, while Qwen's forced aligner supplies timestamps for both
-languages. The first ASR run downloads the Qwen3-ASR 1.7B model and the Qwen3
-Forced Aligner 0.6B model automatically.
-
-## Transcript Output
-
-Transcripts are saved as timestamped plain text:
-
-```text
-[0.0s] Welcome, today we're going to talk about...
-[12.3s] The first topic is X, which relates to...
-[45.1s] So the key insight here is that...
-```
+Download YouTube video or audio and generate timestamped TXT/SRT transcripts
+from captions or local Qwen3-ASR speech recognition. Other sites supported by
+`yt-dlp`, including BiliBili, use the `yt-dlp` backend.
 
 ## Installation
 
-Install `yt-helper` as a `uv`-managed CLI tool:
+Requirements:
+
+- Python **3.13 or newer** and [uv](https://docs.astral.sh/uv/).
+- `ffmpeg` and `ffprobe` on `PATH`.
+- A supported JavaScript runtime for YouTube player challenges handled by
+  `yt-dlp`. See the [EJS setup guide](https://github.com/yt-dlp/yt-dlp/wiki/EJS).
+  The `yt-dlp[default]` dependency includes the EJS solver.
+
+Install from the repository root:
 
 ```bash
 uv tool install .
+yt-helper --help
 ```
 
-By default, downloaded files and generated transcripts are saved under
-`~/Downloads/yt-helper`.
+If the command is unavailable, run `uv tool update-shell` and restart your shell.
+After local changes, reinstall with `uv tool install --force .`.
+
+The first ASR run downloads `Qwen/Qwen3-ASR-1.7B`; alignment also downloads
+`Qwen/Qwen3-ForcedAligner-0.6B` when needed. Caption-only transcription does not
+load these models. ASR detects languages automatically and uses CUDA when
+available, otherwise CPU.
 
 ## Commands
 
 | Command | Purpose |
 | --- | --- |
-| `yt-helper --help` | Show the top-level CLI help. |
-| `yt-helper download --help` | Download media in full-video, video-only, or audio-only mode. |
-| `yt-helper info --help` | Inspect media information before downloading. |
-| `yt-helper batch --help` | Collect multiple URLs and process them in one batch. |
-| `yt-helper transcribe --help` | Generate a transcript, preferring native subtitles first. |
+| `yt-helper download [URL]` | Download a video or playlist. |
+| `yt-helper info [URL]` | Show metadata and streams; preview download plans on the built-in YouTube backend. |
+| `yt-helper batch [FIRST_URL]` | Collect URLs interactively, then download them. |
+| `yt-helper transcribe [URL]` | Transcribe a video or each video in a playlist. |
+| `yt-helper check URL` | Compare YouTube backends and probe selected video streams. |
+| `yt-helper cache [--clear]` | Show cache location and size, or delete cached intermediate results. |
+
+Append `--help` to any command for CLI help. Running `yt-helper` without a
+command starts an interactive download. Omitting the URL from `download`,
+`info`, or `transcribe` also prompts for it.
+
+## Options
+
+### Download and batch
+
+| Option | Values / meaning | Default |
+| --- | --- | --- |
+| `--mode`, `-m` | `full-video`, `visual-only` (no audio), `audio` | `full-video` |
+| `--video-format`, `-v` | `mp4`, `mkv`, `webm`; video modes only | `mp4` |
+| `--audio-format`, `-f` | `wav`, `flac`, `m4a`, `mp3`; audio mode only | `wav` |
+| `--output-dir`, `-o` | Destination directory | `~/Downloads/yt-helper` |
+| `--playlist` | Process the whole playlist associated with a video link; `download` only | Off |
+| `--start` | Start time; `download` only | Beginning |
+| `--end` | End time; `download` only | End of video |
+| `--help` | Show command help | — |
+
+### Transcription
+
+| Option | Values / meaning | Default |
+| --- | --- | --- |
+| `--output-dir`, `-d` | Transcript destination directory | `~/Downloads/yt-helper` |
+| `--output`, `-o` | Explicit output file; unavailable for playlists | Named after the video |
+| `--format` | `txt` or `srt`; selected independently of the output filename | `txt` |
+| `--captions` | `manual`: human-made captions; `auto`: also allow generated captions; `none`: force ASR | `manual` |
+| `--lang` | Caption language, e.g. `en` or `zh-TW`; does not force the ASR language | Prefer the spoken language |
+| `--align` / `--no-align` | Align recognised text to audio, or use estimated timestamps | `--align` |
+| `--fill-gaps` | Keep captions and recognise uncaptioned stretches of at least 30 seconds | Off |
+| `--playlist` | Process the whole playlist associated with a video link | Off |
+| `--start` | Start time | Beginning |
+| `--end` | End time | End of video |
+| `--help` | Show command help | — |
 
 ## Examples
 
-| Task | Command |
-| --- | --- |
-| Download the best available full video | `yt-helper download "https://youtu.be/dQw4w9WgXcQ"` |
-| Inspect a video before downloading | `yt-helper info "https://youtu.be/dQw4w9WgXcQ"` |
-| Download a video-only stream as `mkv` | `yt-helper download --mode visual-only --video-format mkv "https://youtu.be/dQw4w9WgXcQ"` |
-| Download audio only as `wav` | `yt-helper download --mode audio --audio-format wav "https://youtu.be/dQw4w9WgXcQ"` |
-| Start an interactive batch session | `yt-helper batch` |
-| Generate a transcript from a video URL | `yt-helper transcribe "https://youtu.be/dQw4w9WgXcQ"` |
-| Transcribe every video in a playlist | `yt-helper transcribe "https://www.youtube.com/playlist?list=PLY5cA9i1xtLVpb9Lbbo5toMnfsWR2OT9Y"` |
+Quote URLs to protect shell characters such as `?` and `&`.
 
-Playlist transcription writes one file per video to `--output-dir`. Processing
-continues if an individual video fails and reports successful and failed counts
-at the end. Since a playlist produces multiple files, `--output` is available
-only for single-video transcription.
+```bash
+# Download full video (MP4), video without audio, or audio only.
+yt-helper download "https://youtu.be/dQw4w9WgXcQ"
+yt-helper download --mode visual-only --video-format mkv "https://youtu.be/dQw4w9WgXcQ"
+yt-helper download --mode audio --audio-format m4a "https://youtu.be/dQw4w9WgXcQ"
+
+# Transcribe using captions when suitable, or force ASR with SRT output.
+yt-helper transcribe "https://youtu.be/dQw4w9WgXcQ"
+yt-helper transcribe --captions none --format srt --output ./transcript.srt \
+  "https://youtu.be/dQw4w9WgXcQ"
+
+# Select a time range, or transcribe a playlist (replace PLAYLIST_ID).
+yt-helper download --start 1:00 --end 2:00 "https://youtu.be/dQw4w9WgXcQ"
+yt-helper transcribe --output-dir ./transcripts \
+  "https://www.youtube.com/playlist?list=PLAYLIST_ID"
+```
+
+## Usage notes
+
+- **Output paths:** use `--output-dir` across commands. The shorthand `-o`
+  selects a directory for downloads and a file for transcription.
+- **Playlists:** playlist-only URLs process the whole list. Video links with a
+  playlist ID process one video unless `--playlist` is supplied. Batch mode
+  requires a playlist-only URL to queue a whole list. Playlist transcription
+  continues after individual failures and fails if no videos succeed.
+- **Time ranges:** accept seconds (`90`), colon notation (`1:30`), or units
+  (`1h2m3s`). `--end` must be later than `--start`. Ranges require the built-in
+  YouTube backend and an indexed stream; no `yt-dlp` fallback is available.
+  Video may begin at the segment boundary before `--start`. URL timestamps
+  do not trim media.
+- **Captions:** on the built-in backend, captions spanning less than 60% of the
+  requested duration are replaced by ASR unless `--fill-gaps` is set.
+  Automatic captions and gap filling require this backend; fallback
+  transcription uses manual captions or ASR.
+- **Transcripts:** timestamps refer to the original video, including for ranges.
+  TXT uses `[12.3s] text`; `[~12.3s]` marks estimated timing when alignment is
+  disabled or fails. SRT omits the `~` marker. During full ASR on the built-in
+  backend, live text is saved to `<output>.partial` until completion.
+
+## Cache and troubleshooting
+
+The built-in YouTube backend reuses completed transfer chunks and recognition
+units after interruptions. Repeat the same command to resume available work.
+Eligible full-length failures fall back to `yt-dlp`; unavailable content is
+final. The built-in backend does not solve JavaScript challenges, generate PO
+tokens, or bypass bot verification.
+
+Intermediate results are stored in `~/.cache/yt-helper`, or
+`$XDG_CACHE_HOME/yt-helper` when set. `yt-helper cache --clear` removes reusable
+progress, but keeps output files and separately cached model weights.
+
+For YouTube failures, run `yt-helper check "URL"` to compare backends. To update
+`yt-dlp` and reinstall the CLI:
+
+```bash
+uv sync --upgrade-package yt-dlp
+uv tool install --force .
+```
+
+`uv sync` alone updates the project environment, not the installed CLI.
+
+## Development
+
+```bash
+uv sync --extra test
+uv run yt-helper --help
+uv run pytest
+```
+
+## License
+
+[MIT](LICENSE).

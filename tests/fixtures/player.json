@@ -1,0 +1,516 @@
+{
+ "playabilityStatus": {
+  "status": "OK"
+ },
+ "videoDetails": {
+  "videoId": "dQw4w9WgXcQ",
+  "title": "Rick Astley - Never Gonna Give You Up (Official Video) (4K Remaster)",
+  "lengthSeconds": "213",
+  "author": "Rick Astley"
+ },
+ "streamingData": {
+  "expiresInSeconds": "21540",
+  "adaptiveFormats": [
+   {
+    "itag": 313,
+    "mimeType": "video/webm; codecs=\"vp09.00.50.08\"",
+    "bitrate": 18076636,
+    "averageBitrate": 13466333,
+    "contentLength": "358608461",
+    "approxDurationMs": "213040",
+    "lastModified": "1766963492248817",
+    "height": 2160,
+    "fps": 25,
+    "indexRange": {
+     "start": "221",
+     "end": "893"
+    },
+    "url": "https://media.invalid/videoplayback?itag=313"
+   },
+   {
+    "itag": 401,
+    "mimeType": "video/mp4; codecs=\"av01.0.12M.08\"",
+    "bitrate": 17400774,
+    "averageBitrate": 9024958,
+    "contentLength": "240334643",
+    "approxDurationMs": "213040",
+    "lastModified": "1766961226342025",
+    "height": 2160,
+    "fps": 25,
+    "indexRange": {
+     "start": "701",
+     "end": "1188"
+    },
+    "url": "https://media.invalid/videoplayback?itag=401"
+   },
+   {
+    "itag": 271,
+    "mimeType": "video/webm; codecs=\"vp09.00.50.08\"",
+    "bitrate": 8978328,
+    "averageBitrate": 5674177,
+    "contentLength": "151103346",
+    "approxDurationMs": "213040",
+    "lastModified": "1766962756705951",
+    "height": 1440,
+    "fps": 25,
+    "indexRange": {
+     "start": "220",
+     "end": "889"
+    },
+    "url": "https://media.invalid/videoplayback?itag=271"
+   },
+   {
+    "itag": 400,
+    "mimeType": "video/mp4; codecs=\"av01.0.12M.08\"",
+    "bitrate": 7755221,
+    "averageBitrate": 4587618,
+    "contentLength": "122168277",
+    "approxDurationMs": "213040",
+    "lastModified": "1766961246255689",
+    "height": 1440,
+    "fps": 25,
+    "indexRange": {
+     "start": "701",
+     "end": "1188"
+    },
+    "url": "https://media.invalid/videoplayback?itag=400"
+   },
+   {
+    "itag": 137,
+    "mimeType": "video/mp4; codecs=\"avc1.640028\"",
+    "bitrate": 4334157,
+    "averageBitrate": 3038377,
+    "contentLength": "80911999",
+    "approxDurationMs": "213040",
+    "lastModified": "1766957926174250",
+    "height": 1080,
+    "fps": 25,
+    "indexRange": {
+     "start": "742",
+     "end": "1229"
+    },
+    "url": "https://media.invalid/videoplayback?itag=137"
+   },
+   {
+    "itag": 248,
+    "mimeType": "video/webm; codecs=\"vp09.00.40.08\"",
+    "bitrate": 1549172,
+    "averageBitrate": 1158339,
+    "contentLength": "30846580",
+    "approxDurationMs": "213040",
+    "lastModified": "1766963494258902",
+    "height": 1080,
+    "fps": 25,
+    "indexRange": {
+     "start": "220",
+     "end": "874"
+    },
+    "url": "https://media.invalid/videoplayback?itag=248"
+   },
+   {
+    "itag": 399,
+    "mimeType": "video/mp4; codecs=\"av01.0.08M.08\"",
+    "bitrate": 1594543,
+    "averageBitrate": 1142170,
+    "contentLength": "30415996",
+    "approxDurationMs": "213040",
+    "lastModified": "1766970905427393",
+    "height": 1080,
+    "fps": 25,
+    "indexRange": {
+     "start": "700",
+     "end": "1187"
+    },
+    "url": "https://media.invalid/videoplayback?itag=399"
+   },
+   {
+    "itag": 136,
+    "mimeType": "video/mp4; codecs=\"avc1.4D401F\"",
+    "bitrate": 1058310,
+    "averageBitrate": 993461,
+    "contentLength": "26455880",
+    "approxDurationMs": "213040",
+    "lastModified": "1766958204135500",
+    "height": 720,
+    "fps": 25,
+    "indexRange": {
+     "start": "740",
+     "end": "1227"
+    },
+    "url": "https://media.invalid/videoplayback?itag=136"
+   },
+   {
+    "itag": 247,
+    "mimeType": "video/webm; codecs=\"vp09.00.31.08\"",
+    "bitrate": 867871,
+    "averageBitrate": 664165,
+    "contentLength": "17686717",
+    "approxDurationMs": "213040",
+    "lastModified": "1766962272813700",
+    "height": 720,
+    "fps": 25,
+    "indexRange": {
+     "start": "220",
+     "end": "860"
+    },
+    "url": "https://media.invalid/videoplayback?itag=247"
+   },
+   {
+    "itag": 398,
+    "mimeType": "video/mp4; codecs=\"av01.0.05M.08\"",
+    "bitrate": 1012348,
+    "averageBitrate": 660648,
+    "contentLength": "17593076",
+    "approxDurationMs": "213040",
+    "lastModified": "1766960928964543",
+    "height": 720,
+    "fps": 25,
+    "indexRange": {
+     "start": "700",
+     "end": "1187"
+    },
+    "url": "https://media.invalid/videoplayback?itag=398"
+   },
+   {
+    "itag": 135,
+    "mimeType": "video/mp4; codecs=\"avc1.4D401E\"",
+    "bitrate": 690764,
+    "averageBitrate": 529610,
+    "contentLength": "14103519",
+    "approxDurationMs": "213040",
+    "lastModified": "1766958212394312",
+    "height": 480,
+    "fps": 25,
+    "indexRange": {
+     "start": "741",
+     "end": "1228"
+    },
+    "url": "https://media.invalid/videoplayback?itag=135"
+   },
+   {
+    "itag": 244,
+    "mimeType": "video/webm; codecs=\"vp09.00.30.08\"",
+    "bitrate": 466632,
+    "averageBitrate": 352289,
+    "contentLength": "9381481",
+    "approxDurationMs": "213040",
+    "lastModified": "1766961781254744",
+    "height": 480,
+    "fps": 25,
+    "indexRange": {
+     "start": "220",
+     "end": "857"
+    },
+    "url": "https://media.invalid/videoplayback?itag=244"
+   },
+   {
+    "itag": 397,
+    "mimeType": "video/mp4; codecs=\"av01.0.04M.08\"",
+    "bitrate": 525728,
+    "averageBitrate": 370815,
+    "contentLength": "9874826",
+    "approxDurationMs": "213040",
+    "lastModified": "1766961026797508",
+    "height": 480,
+    "fps": 25,
+    "indexRange": {
+     "start": "700",
+     "end": "1187"
+    },
+    "url": "https://media.invalid/videoplayback?itag=397"
+   },
+   {
+    "itag": 134,
+    "mimeType": "video/mp4; codecs=\"avc1.4D401E\"",
+    "bitrate": 450863,
+    "averageBitrate": 315092,
+    "contentLength": "8390921",
+    "approxDurationMs": "213040",
+    "lastModified": "1766960771651324",
+    "height": 360,
+    "fps": 25,
+    "indexRange": {
+     "start": "741",
+     "end": "1228"
+    },
+    "url": "https://media.invalid/videoplayback?itag=134"
+   },
+   {
+    "itag": 243,
+    "mimeType": "video/webm; codecs=\"vp09.00.21.08\"",
+    "bitrate": 288453,
+    "averageBitrate": 225864,
+    "contentLength": "6014765",
+    "approxDurationMs": "213040",
+    "lastModified": "1766962597390784",
+    "height": 360,
+    "fps": 25,
+    "indexRange": {
+     "start": "220",
+     "end": "857"
+    },
+    "url": "https://media.invalid/videoplayback?itag=243"
+   },
+   {
+    "itag": 396,
+    "mimeType": "video/mp4; codecs=\"av01.0.01M.08\"",
+    "bitrate": 304466,
+    "averageBitrate": 213502,
+    "contentLength": "5685561",
+    "approxDurationMs": "213040",
+    "lastModified": "1766958935473272",
+    "height": 360,
+    "fps": 25,
+    "indexRange": {
+     "start": "700",
+     "end": "1187"
+    },
+    "url": "https://media.invalid/videoplayback?itag=396"
+   },
+   {
+    "itag": 133,
+    "mimeType": "video/mp4; codecs=\"avc1.4D4015\"",
+    "bitrate": 236224,
+    "averageBitrate": 161852,
+    "contentLength": "4310122",
+    "approxDurationMs": "213040",
+    "lastModified": "1766961065074107",
+    "height": 240,
+    "fps": 25,
+    "indexRange": {
+     "start": "740",
+     "end": "1227"
+    },
+    "url": "https://media.invalid/videoplayback?itag=133"
+   },
+   {
+    "itag": 242,
+    "mimeType": "video/webm; codecs=\"vp09.00.20.08\"",
+    "bitrate": 131647,
+    "averageBitrate": 101649,
+    "contentLength": "2706929",
+    "approxDurationMs": "213040",
+    "lastModified": "1766963772564266",
+    "height": 240,
+    "fps": 25,
+    "indexRange": {
+     "start": "219",
+     "end": "856"
+    },
+    "url": "https://media.invalid/videoplayback?itag=242"
+   },
+   {
+    "itag": 395,
+    "mimeType": "video/mp4; codecs=\"av01.0.00M.08\"",
+    "bitrate": 159709,
+    "averageBitrate": 116239,
+    "contentLength": "3095447",
+    "approxDurationMs": "213040",
+    "lastModified": "1766960927930211",
+    "height": 240,
+    "fps": 25,
+    "indexRange": {
+     "start": "700",
+     "end": "1187"
+    },
+    "url": "https://media.invalid/videoplayback?itag=395"
+   },
+   {
+    "itag": 160,
+    "mimeType": "video/mp4; codecs=\"avc1.4D400C\"",
+    "bitrate": 109973,
+    "averageBitrate": 77286,
+    "contentLength": "2058142",
+    "approxDurationMs": "213040",
+    "lastModified": "1766961162303498",
+    "height": 144,
+    "fps": 25,
+    "indexRange": {
+     "start": "739",
+     "end": "1226"
+    },
+    "url": "https://media.invalid/videoplayback?itag=160"
+   },
+   {
+    "itag": 278,
+    "mimeType": "video/webm; codecs=\"vp09.00.11.08\"",
+    "bitrate": 68500,
+    "averageBitrate": 57861,
+    "contentLength": "1540844",
+    "approxDurationMs": "213040",
+    "lastModified": "1766962598503008",
+    "height": 144,
+    "fps": 25,
+    "indexRange": {
+     "start": "218",
+     "end": "854"
+    },
+    "url": "https://media.invalid/videoplayback?itag=278"
+   },
+   {
+    "itag": 394,
+    "mimeType": "video/mp4; codecs=\"av01.0.00M.08\"",
+    "bitrate": 83289,
+    "averageBitrate": 56534,
+    "contentLength": "1505504",
+    "approxDurationMs": "213040",
+    "lastModified": "1766961689433204",
+    "height": 144,
+    "fps": 25,
+    "indexRange": {
+     "start": "700",
+     "end": "1187"
+    },
+    "url": "https://media.invalid/videoplayback?itag=394"
+   },
+   {
+    "itag": 139,
+    "mimeType": "audio/mp4; codecs=\"mp4a.40.5\"",
+    "bitrate": 50152,
+    "averageBitrate": 48813,
+    "contentLength": "1300631",
+    "approxDurationMs": "213159",
+    "lastModified": "1766955925459591",
+    "indexRange": {
+     "start": "732",
+     "end": "1027"
+    },
+    "url": "https://media.invalid/videoplayback?itag=139"
+   },
+   {
+    "itag": 140,
+    "mimeType": "audio/mp4; codecs=\"mp4a.40.2\"",
+    "bitrate": 130677,
+    "averageBitrate": 129502,
+    "contentLength": "3449447",
+    "approxDurationMs": "213089",
+    "lastModified": "1766955925572207",
+    "indexRange": {
+     "start": "723",
+     "end": "1018"
+    },
+    "url": "https://media.invalid/videoplayback?itag=140"
+   },
+   {
+    "itag": 249,
+    "mimeType": "audio/webm; codecs=\"opus\"",
+    "bitrate": 49496,
+    "averageBitrate": 46234,
+    "contentLength": "1231355",
+    "approxDurationMs": "213061",
+    "lastModified": "1766955883595299",
+    "indexRange": {
+     "start": "259",
+     "end": "628"
+    },
+    "url": "https://media.invalid/videoplayback?itag=249"
+   },
+   {
+    "itag": 250,
+    "mimeType": "audio/webm; codecs=\"opus\"",
+    "bitrate": 65508,
+    "averageBitrate": 61149,
+    "contentLength": "1628559",
+    "approxDurationMs": "213061",
+    "lastModified": "1766955884018742",
+    "indexRange": {
+     "start": "259",
+     "end": "629"
+    },
+    "url": "https://media.invalid/videoplayback?itag=250"
+   },
+   {
+    "itag": 251,
+    "mimeType": "audio/webm; codecs=\"opus\"",
+    "bitrate": 136544,
+    "averageBitrate": 128930,
+    "contentLength": "3433755",
+    "approxDurationMs": "213061",
+    "lastModified": "1766955883819090",
+    "indexRange": {
+     "start": "259",
+     "end": "629"
+    },
+    "url": "https://media.invalid/videoplayback?itag=251"
+   },
+   {
+    "itag": 22,
+    "mimeType": "video/mp4; codecs=\"avc1.64001F, mp4a.40.2\"",
+    "signatureCipher": "s=x"
+   }
+  ]
+ },
+ "captions": {
+  "playerCaptionsTracklistRenderer": {
+   "captionTracks": [
+    {
+     "baseUrl": "https://media.invalid/api/timedtext?lang=en&fmt=srv3",
+     "languageCode": "en",
+     "name": {
+      "runs": [
+       {
+        "text": "English"
+       }
+      ]
+     }
+    },
+    {
+     "baseUrl": "https://media.invalid/api/timedtext?lang=en&fmt=srv3",
+     "languageCode": "en",
+     "name": {
+      "runs": [
+       {
+        "text": "English (auto-generated)"
+       }
+      ]
+     },
+     "kind": "asr"
+    },
+    {
+     "baseUrl": "https://media.invalid/api/timedtext?lang=de-DE&fmt=srv3",
+     "languageCode": "de-DE",
+     "name": {
+      "runs": [
+       {
+        "text": "German (Germany)"
+       }
+      ]
+     }
+    },
+    {
+     "baseUrl": "https://media.invalid/api/timedtext?lang=ja&fmt=srv3",
+     "languageCode": "ja",
+     "name": {
+      "runs": [
+       {
+        "text": "Japanese"
+       }
+      ]
+     }
+    },
+    {
+     "baseUrl": "https://media.invalid/api/timedtext?lang=pt-BR&fmt=srv3",
+     "languageCode": "pt-BR",
+     "name": {
+      "runs": [
+       {
+        "text": "Portuguese (Brazil)"
+       }
+      ]
+     }
+    },
+    {
+     "baseUrl": "https://media.invalid/api/timedtext?lang=es-419&fmt=srv3",
+     "languageCode": "es-419",
+     "name": {
+      "runs": [
+       {
+        "text": "Spanish (Latin America)"
+       }
+      ]
+     }
+    }
+   ]
+  }
+ }
+}

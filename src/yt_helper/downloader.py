@@ -213,10 +213,12 @@ def _build_format_description(format_info: Mapping[str, Any]) -> str:
     return " | ".join(parts) if parts else "No additional format details"
 
 
+_YOUTUBE_OPTIONS: dict[str, Any] = {
+    "js_runtimes": {"deno": {}, "node": {}},
+}
+
 _COMPATIBILITY_OPTIONS: dict[str, Any] = {
     "extractor_args": {"youtube": {"player_client": ["tv_simply"]}},
-    "js_runtimes": {"node": {}},
-    "remote_components": {"ejs:github"},
 }
 
 _use_compatibility_client = False
@@ -225,6 +227,7 @@ _use_compatibility_client = False
 def _probe_info(url: str, **overrides: Any) -> Mapping[str, Any]:
     """Extract metadata for a URL without downloading it."""
     options: dict[str, Any] = {
+        **_YOUTUBE_OPTIONS,
         "noplaylist": True,
         "quiet": True,
         "no_warnings": True,
@@ -561,6 +564,7 @@ def _download_media(
         progress_reporter = DownloadProgressReporter()
         postprocessing_reporter = PostprocessingProgressReporter()
         merged_options = {
+            **_YOUTUBE_OPTIONS,
             "noplaylist": not is_playlist,
             "outtmpl": str(output_dir / "%(title)s [%(id)s].%(ext)s"),
             "paths": {"home": str(output_dir)},
@@ -590,24 +594,28 @@ def _download_media(
 
     global _use_compatibility_client
 
+    preferred_compatibility = _use_compatibility_client
     try:
-        info = attempt(_COMPATIBILITY_OPTIONS if _use_compatibility_client else {})
+        info = attempt(_COMPATIBILITY_OPTIONS if preferred_compatibility else {})
     except DownloadError as exc:
-        if _use_compatibility_client or "http error 403" not in str(exc).lower():
+        if "http error 403" not in str(exc).lower():
             raise VideoDownloadError(_build_download_error_message(exc)) from exc
 
+        retry_compatibility = not preferred_compatibility
+        retry_name = (
+            "a compatibility client" if retry_compatibility else "the default client"
+        )
         typer.secho(
-            "The default YouTube stream was rejected; retrying with a "
-            "compatibility client.",
+            f"The YouTube stream was rejected; retrying with {retry_name}.",
             fg=typer.colors.YELLOW,
         )
-        _use_compatibility_client = True
         try:
-            info = attempt(_COMPATIBILITY_OPTIONS)
+            info = attempt(_COMPATIBILITY_OPTIONS if retry_compatibility else {})
         except DownloadError as retry_exc:
             raise VideoDownloadError(
                 _build_download_error_message(retry_exc)
             ) from retry_exc
+        _use_compatibility_client = retry_compatibility
 
     if info is None:
         typer.secho(
@@ -670,8 +678,13 @@ def _resolve_requested_subtitle_path(
 def download_native_subtitles(
     url: str,
     output_dir: Path,
+    language: str | None = None,
 ) -> SubtitleDownloadResult | None:
-    """Download native subtitles when the source provides them."""
+    """Download native subtitles when the source provides them.
+
+    Picks the requested language, else the media's own language, else the
+    first track; an explicit request that cannot be met returns None.
+    """
     try:
         output_dir.mkdir(parents=True, exist_ok=True)
     except OSError as exc:
@@ -686,16 +699,25 @@ def download_native_subtitles(
     if not isinstance(subtitles, Mapping) or not subtitles:
         return None
 
-    language = next((lang for lang, entries in subtitles.items() if entries), None)
-    if language is None:
+    available = [lang for lang, entries in subtitles.items() if entries]
+    wanted = (language or str(info.get("language") or "")).lower()
+    matches = [lang for lang in available if lang.lower() == wanted] + [
+        lang
+        for lang in available
+        if wanted and lang.split("-")[0].lower() == wanted.split("-")[0]
+    ]
+    if not matches and (language or not available):
         return None
+    language = matches[0] if matches else available[0]
 
     download_options = {
+        **_YOUTUBE_OPTIONS,
         "noplaylist": True,
         "outtmpl": str(output_dir / "%(title)s [%(id)s].%(ext)s"),
         "paths": {"home": str(output_dir)},
         "quiet": True,
         "no_warnings": True,
+        "noprogress": True,
         "skip_download": True,
         "writesubtitles": True,
         "writeautomaticsub": False,
@@ -764,24 +786,19 @@ def download_video_only(
 def download_audio(
     url: str,
     output_dir: Path,
-    audio_format: AudioFormat = AudioFormat.WAV,
+    audio_format: AudioFormat | None = AudioFormat.WAV,
     *,
     is_playlist: bool = False,
 ) -> Path | None:
-    """Download audio only and convert it to a standalone audio file."""
-    postprocessor = {
-        "key": "FFmpegExtractAudio",
-        "preferredcodec": audio_format.value,
-    }
-    if audio_format in {AudioFormat.MP3, AudioFormat.M4A}:
-        postprocessor["preferredquality"] = "192"
+    """Download audio only; `None` keeps the source stream unconverted."""
+    options: dict[str, Any] = {"format": "bestaudio/best"}
+    if audio_format is not None:
+        postprocessor = {
+            "key": "FFmpegExtractAudio",
+            "preferredcodec": audio_format.value,
+        }
+        if audio_format in {AudioFormat.MP3, AudioFormat.M4A}:
+            postprocessor["preferredquality"] = "192"
+        options["postprocessors"] = [postprocessor]
 
-    return _download_media(
-        url,
-        output_dir,
-        {
-            "format": "bestaudio/best",
-            "postprocessors": [postprocessor],
-        },
-        is_playlist=is_playlist,
-    )
+    return _download_media(url, output_dir, options, is_playlist=is_playlist)

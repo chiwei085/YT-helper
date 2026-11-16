@@ -226,8 +226,9 @@ def test_download_media_retries_youtube_403_with_compatibility_client(
     assert fake.attempts[1]["extractor_args"] == {
         "youtube": {"player_client": ["tv_simply"]}
     }
-    assert fake.attempts[1]["js_runtimes"] == {"node": {}}
-    assert fake.attempts[1]["remote_components"] == {"ejs:github"}
+    assert fake.attempts[0]["js_runtimes"] == {"deno": {}, "node": {}}
+    assert fake.attempts[1]["js_runtimes"] == {"deno": {}, "node": {}}
+    assert downloader._use_compatibility_client is True
 
 
 def test_download_media_reuses_compatibility_client_after_first_fallback(
@@ -264,6 +265,46 @@ def test_download_media_reports_non_403_failures_without_retrying(
 
     assert len(fake.attempts) == 1
     assert downloader._use_compatibility_client is False
+
+
+def test_download_media_recovers_when_previous_compatibility_client_is_rejected(
+    tmp_path,
+    monkeypatch,
+):
+    monkeypatch.setattr(downloader, "_use_compatibility_client", True)
+    fake = _fake_youtube_dl(failures=1)
+
+    with patch("yt_helper.downloader.ManagedYoutubeDL", fake):
+        result = download_audio("https://youtu.be/example", tmp_path)
+
+    assert result == Path("/tmp/downloaded.wav")
+    assert len(fake.attempts) == 2
+    assert fake.attempts[0]["extractor_args"] == {
+        "youtube": {"player_client": ["tv_simply"]}
+    }
+    assert "extractor_args" not in fake.attempts[1]
+    assert downloader._use_compatibility_client is False
+
+
+@pytest.mark.parametrize("preferred_compatibility", [False, True])
+def test_download_media_keeps_preference_when_both_clients_fail(
+    tmp_path,
+    monkeypatch,
+    preferred_compatibility,
+):
+    monkeypatch.setattr(
+        downloader, "_use_compatibility_client", preferred_compatibility
+    )
+    fake = _fake_youtube_dl(failures=2)
+
+    with (
+        patch("yt_helper.downloader.ManagedYoutubeDL", fake),
+        pytest.raises(VideoDownloadError, match="HTTP Error 403"),
+    ):
+        download_audio("https://youtu.be/example", tmp_path)
+
+    assert len(fake.attempts) == 2
+    assert downloader._use_compatibility_client is preferred_compatibility
 
 
 # ---------------------------------------------------------------------------
@@ -315,3 +356,49 @@ def test_fetch_playlist_info_rejects_empty_playlist():
             assert "does not contain any playable videos" in str(exc)
         else:
             raise AssertionError("Expected an empty playlist to fail")
+
+
+# ---------------------------------------------------------------------------
+# download_native_subtitles language choice
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("requested", "media_language", "expected"),
+    [
+        (None, "en", "en"),  # the media's own language beats track order
+        (None, None, "ar"),  # nothing known: first track
+        ("zh", None, "zh-TW"),  # base-language match
+        ("fr", "en", None),  # an explicit request is not silently replaced
+    ],
+)
+def test_native_subtitles_language_choice(
+    tmp_path, requested, media_language, expected
+):
+    from yt_helper import downloader
+
+    info = {
+        "language": media_language,
+        "subtitles": {"ar": [{}], "en": [{}], "zh-TW": [{}], "empty": []},
+    }
+    asked = []
+
+    class FakeYoutubeDL:
+        def __init__(self, options):
+            asked.extend(options["subtitleslangs"])
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+        def extract_info(self, _url, download):
+            return None
+
+    with (
+        patch.object(downloader, "_probe_info", return_value=info),
+        patch.object(downloader, "YoutubeDL", FakeYoutubeDL),
+    ):
+        downloader.download_native_subtitles("https://x.invalid/v", tmp_path, requested)
+    assert asked == ([expected] if expected else [])

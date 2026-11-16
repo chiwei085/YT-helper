@@ -1,6 +1,6 @@
 [project]
 name = "yt-helper"
-version = "0.1.0"
+version = "1.0.0"
 description = "A command-line tool for downloading YouTube media and generating timestamped transcripts."
 readme = "README.md"
 requires-python = ">=3.13"
@@ -9,7 +9,7 @@ dependencies = [
     "torch>=2.10.0",
     "tqdm>=4.67.3",
     "typer>=0.24.1",
-    "yt-dlp>=2026.3.17",
+    "yt-dlp[default]>=2026.10.26",
 ]
 
 [project.scripts]
@@ -50,6 +50,10 @@ select = [
     "RUF",
 ]
 ignore = ["RET504"]
+
+[tool.ruff.lint.per-file-ignores]
+# Fakes must match the signatures they replace; CJK punctuation is test data.
+"tests/*" = ["ARG", "RUF001", "N818"]
 
 [tool.ruff.lint.isort]
 combine-as-imports = true
