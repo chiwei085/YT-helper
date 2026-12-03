@@ -5,6 +5,7 @@ Media identity is stable; the URL that grants access is not. Callers pass a
 chunks that were already verified and saved.
 """
 
+import gzip
 import json
 import os
 import struct
@@ -79,17 +80,40 @@ def http_request(
                 if response.status != 206 or not content_range.startswith(expected):
                     raise TransferError("The server ignored the requested byte range.")
             body = response.read()
+            # Some servers compress even when not asked to.
+            if (
+                byte_range is None
+                and response.headers.get("Content-Encoding") == "gzip"
+            ):
+                body = gzip.decompress(body)
     except HTTPError as exc:
         if exc.code in {403, 410}:
             raise AccessExpired(f"The source rejected the request ({exc}).") from exc
         raise TransferError(f"The source answered with an error ({exc}).") from exc
-    except (URLError, HTTPException, OSError) as exc:
+    except (URLError, HTTPException, OSError, EOFError) as exc:
         raise TransferError(f"The network request failed ({exc}).") from exc
 
     if byte_range is not None and len(body) != byte_range[1] - byte_range[0] + 1:
         raise TransferError("The response was cut short.")
     stats["bytes"] += len(body)
     return body
+
+
+def remote_size(url: str, headers: dict[str, str]) -> int:
+    """Total size of a remote file, from a one-byte range request."""
+    stats["requests"] += 1
+    try:
+        with urlopen(
+            Request(url, headers={**headers, "Range": "bytes=0-0"}),
+            timeout=30,
+        ) as response:
+            return int((response.headers.get("Content-Range") or "").rsplit("/", 1)[1])
+    except HTTPError as exc:
+        if exc.code in {403, 410}:
+            raise AccessExpired(f"The source rejected the request ({exc}).") from exc
+        raise TransferError(f"The source answered with an error ({exc}).") from exc
+    except (URLError, HTTPException, OSError, IndexError, ValueError) as exc:
+        raise TransferError(f"The stream size could not be read ({exc}).") from exc
 
 
 class _Job:

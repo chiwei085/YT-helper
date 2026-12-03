@@ -1,3 +1,4 @@
+import gzip
 import shutil
 import subprocess
 from itertools import pairwise
@@ -162,3 +163,22 @@ def test_verify_product_checks_tracks_and_duration(tmp_path):
         transfer.verify_product(audio, video=True, audio=True, duration=3.0)
     with pytest.raises(VideoDownloadError, match="covers"):
         transfer.verify_product(audio, video=False, audio=True, duration=60.0)
+
+
+class GzipResponse:
+    status = 200
+    headers = {"Content-Encoding": "gzip"}  # noqa: RUF012
+
+    def read(self):
+        return gzip.compress(b"<html>page</html>")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_exc):
+        return False
+
+
+def test_unrequested_gzip_is_decoded(monkeypatch):
+    monkeypatch.setattr(transfer, "urlopen", lambda *_a, **_k: GzipResponse())
+    assert transfer.http_request("https://site.invalid/page") == b"<html>page</html>"

@@ -130,12 +130,12 @@ StartOption = Annotated[
     str | None,
     typer.Option(
         "--start",
-        help="Start of the time range (90, 1:30, 1h2m3s). YouTube only.",
+        help="Start of the time range (90, 1:30, 1h2m3s). YouTube and BiliBili.",
     ),
 ]
 EndOption = Annotated[
     str | None,
-    typer.Option("--end", help="End of the time range. YouTube only."),
+    typer.Option("--end", help="End of the time range. YouTube and BiliBili."),
 ]
 
 
@@ -192,7 +192,11 @@ def _analyze_url_target(url: str, *, whole_playlist: bool = False) -> UrlTarget:
     if target.video_id:
         return UrlTarget(
             canonical_url=target.video_url,
-            dedupe_key=f"youtube:{target.video_id}",
+            dedupe_key=(
+                target.video_id
+                if target.video_id.startswith(youtube.BILIBILI_PREFIX)
+                else f"youtube:{target.video_id}"
+            ),
             is_playlist=False,
             video_id=target.video_id,
             playlist_id=target.playlist_id,
@@ -227,7 +231,11 @@ def _render_target(target: UrlTarget, ranged: bool) -> None:
     if target.is_playlist:
         typer.echo("Detected target type: playlist")
     elif target.playlist_id:
-        typer.echo("The link is part of a playlist; pass --playlist to process it all.")
+        typer.echo(
+            "Pass --playlist to process every part or the collection of this video."
+            if target.playlist_id.startswith(youtube.BILIBILI_PREFIX)
+            else "The link is part of a playlist; pass --playlist to process it all."
+        )
     if target.start and not ranged:
         typer.echo(
             f"The link points at {target.start:.0f}s; pass --start to cut from there."
@@ -327,7 +335,7 @@ def _with_fallback[T](
     *,
     ranged: bool,
 ) -> T:
-    """Run the own YouTube path; hand over to yt-dlp when it cannot serve.
+    """Run the own path; hand over to yt-dlp when it cannot serve.
 
     Missing content is final, and time ranges exist only on the own path.
     """
@@ -338,7 +346,7 @@ def _with_fallback[T](
     except VideoDownloadError as exc:
         if ranged:
             raise
-        _warn(f"Own YouTube path could not serve this ({exc}); trying yt-dlp.")
+        _warn(f"The own path could not serve this ({exc}); trying yt-dlp.")
         return fallback()
 
 
@@ -367,7 +375,9 @@ def _download_one(
 
     if target.video_id is None:
         if ranged:
-            raise VideoDownloadError("Time ranges are only supported for YouTube.")
+            raise VideoDownloadError(
+                "Time ranges are only supported for YouTube and BiliBili."
+            )
         return with_yt_dlp()
 
     container = (audio_format if mode is DownloadMode.AUDIO else video_format).value
@@ -459,7 +469,9 @@ def _transcribe_one(
 
     if target.video_id is None:
         if ranged:
-            raise VideoDownloadError("Time ranges are only supported for YouTube.")
+            raise VideoDownloadError(
+                "Time ranges are only supported for YouTube and BiliBili."
+            )
         return with_yt_dlp()
 
     return _with_fallback(
@@ -518,7 +530,11 @@ def _run_playlist[T](
             continue
         seen.add(item.video_id)
         try:
-            result = work(_analyze_url_target(f"https://youtu.be/{item.video_id}"))
+            result = work(
+                _analyze_url_target(
+                    youtube.Target(url="", video_id=item.video_id).video_url
+                )
+            )
         except (VideoDownloadError, TranscriptionError) as exc:
             failed += 1
             typer.secho("Failed.", fg=typer.colors.RED, bold=True)
@@ -1041,9 +1057,11 @@ def _transcribe_playlist_with_yt_dlp(
 
 @app.command()
 def check(
-    url: Annotated[str, typer.Argument(help="YouTube video or playlist URL.")],
+    url: Annotated[
+        str, typer.Argument(help="YouTube or BiliBili video or playlist URL.")
+    ],
 ) -> None:
-    """Compare the own YouTube path with yt-dlp and probe the chosen streams.
+    """Compare the own path with yt-dlp and probe the chosen streams.
 
     Either side can be wrong; a mismatch is something to look at, not a
     verdict. Use it after YouTube changes or before trusting a new client.
@@ -1103,7 +1121,9 @@ def check(
                     fg=typer.colors.GREEN,
                 )
         else:
-            raise typer.BadParameter("check only understands YouTube URLs.")
+            raise typer.BadParameter(
+                "check only understands YouTube and BiliBili URLs."
+            )
     except VideoDownloadError as exc:
         _handle_download_error(exc)
 

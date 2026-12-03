@@ -414,3 +414,55 @@ def test_cache_reports_and_clears():
     assert "0.0 MiB" in runner.invoke(app, ["cache"]).output
     assert "Cleared" in runner.invoke(app, ["cache", "--clear"]).output
     assert not youtube.CACHE_DIR.exists()
+
+
+# --- BiliBili ---------------------------------------------------------------
+
+BILIBILI = "https://www.bilibili.com/video/BV1xx411c7mD"
+
+
+def test_bilibili_video_uses_the_own_path_with_ranges(tmp_path):
+    with patch.object(youtube, "download", return_value=None) as own:
+        result = runner.invoke(
+            app, ["download", "-o", str(tmp_path), "--start", "60", f"{BILIBILI}/?p=2"]
+        )
+    assert result.exit_code == 0, result.output
+    assert own.call_args.args[0] == "bilibili-BV1xx411c7mD-p2"
+    assert own.call_args.kwargs == {"start": 60.0, "end": None}
+
+
+def test_bilibili_falls_back_to_yt_dlp_with_its_own_url(tmp_path):
+    with (
+        patch.object(youtube, "download", side_effect=AccessDenied("risk control")),
+        patch("yt_helper.cli.download_video", return_value=None) as legacy,
+    ):
+        result = runner.invoke(
+            app, ["download", "-o", str(tmp_path), f"{BILIBILI}?p=2"]
+        )
+    assert result.exit_code == 0, result.output
+    assert legacy.call_args.args[0] == f"{BILIBILI}?p=2"
+
+
+def test_bilibili_playlist_flag_processes_every_part(tmp_path):
+    items = [
+        PlaylistItem("bilibili-BV1xx411c7mD", "Intro", 1),
+        PlaylistItem("bilibili-BV1xx411c7mD-p2", "Main", 2),
+    ]
+    with (
+        patch.object(
+            youtube, "open_playlist", return_value=("Series", iter(items))
+        ) as listing,
+        patch.object(
+            youtube,
+            "transcribe",
+            return_value=TranscriptionResult(tmp_path / "t.txt", "qwen"),
+        ) as own,
+    ):
+        result = runner.invoke(
+            app, ["transcribe", "-d", str(tmp_path), "--playlist", BILIBILI]
+        )
+    assert result.exit_code == 0, result.output
+    listing.assert_called_once_with("bilibili-BV1xx411c7mD")
+    assert [call.args[0] for call in own.call_args_list] == [
+        item.video_id for item in items
+    ]

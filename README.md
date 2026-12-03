@@ -1,14 +1,15 @@
 # yt-helper
 
-Download YouTube video or audio and generate timestamped TXT/SRT transcripts
-from captions or local Qwen3-ASR speech recognition. Other sites supported by
-`yt-dlp`, including BiliBili, use the `yt-dlp` backend.
+Download YouTube and BiliBili video or audio and generate timestamped TXT/SRT
+transcripts from captions or local Qwen3-ASR speech recognition. Both sites have
+a built-in backend with `yt-dlp` as fallback; other sites supported by `yt-dlp`
+use the `yt-dlp` backend.
 
 ## Installation
 
 Requirements:
 
-- Python **3.13 or newer** and [uv](https://docs.astral.sh/uv/).
+- [uv](https://docs.astral.sh/uv/).
 - `ffmpeg` and `ffprobe` on `PATH`.
 - A supported JavaScript runtime for YouTube player challenges handled by
   `yt-dlp`. See the [EJS setup guide](https://github.com/yt-dlp/yt-dlp/wiki/EJS).
@@ -31,14 +32,14 @@ available, otherwise CPU.
 
 ## Commands
 
-| Command | Purpose |
-| --- | --- |
-| `yt-helper download [URL]` | Download a video or playlist. |
-| `yt-helper info [URL]` | Show metadata and streams; preview download plans on the built-in YouTube backend. |
-| `yt-helper batch [FIRST_URL]` | Collect URLs interactively, then download them. |
-| `yt-helper transcribe [URL]` | Transcribe a video or each video in a playlist. |
-| `yt-helper check URL` | Compare YouTube backends and probe selected video streams. |
-| `yt-helper cache [--clear]` | Show cache location and size, or delete cached intermediate results. |
+| Command                       | Purpose                                                                            |
+| ----------------------------- | ---------------------------------------------------------------------------------- |
+| `yt-helper download [URL]`    | Download a video or playlist.                                                      |
+| `yt-helper info [URL]`        | Show metadata and streams; preview download plans on the built-in backends.        |
+| `yt-helper batch [FIRST_URL]` | Collect URLs interactively, then download them.                                    |
+| `yt-helper transcribe [URL]`  | Transcribe a video or each video in a playlist.                                    |
+| `yt-helper check URL`         | Compare a built-in backend with `yt-dlp` and probe selected streams.               |
+| `yt-helper cache [--clear]`   | Show cache location and size, or delete cached intermediate results.               |
 
 Append `--help` to any command for CLI help. Running `yt-helper` without a
 command starts an interactive download. Omitting the URL from `download`,
@@ -48,32 +49,32 @@ command starts an interactive download. Omitting the URL from `download`,
 
 ### Download and batch
 
-| Option | Values / meaning | Default |
-| --- | --- | --- |
-| `--mode`, `-m` | `full-video`, `visual-only` (no audio), `audio` | `full-video` |
-| `--video-format`, `-v` | `mp4`, `mkv`, `webm`; video modes only | `mp4` |
-| `--audio-format`, `-f` | `wav`, `flac`, `m4a`, `mp3`; audio mode only | `wav` |
-| `--output-dir`, `-o` | Destination directory | `~/Downloads/yt-helper` |
-| `--playlist` | Process the whole playlist associated with a video link; `download` only | Off |
-| `--start` | Start time; `download` only | Beginning |
-| `--end` | End time; `download` only | End of video |
-| `--help` | Show command help | — |
+| Option                 | Values / meaning                                                         | Default                 |
+| ---------------------- | ------------------------------------------------------------------------ | ----------------------- |
+| `--mode`, `-m`         | `full-video`, `visual-only` (no audio), `audio`                          | `full-video`            |
+| `--video-format`, `-v` | `mp4`, `mkv`, `webm`; video modes only                                   | `mp4`                   |
+| `--audio-format`, `-f` | `wav`, `flac`, `m4a`, `mp3`; audio mode only                             | `wav`                   |
+| `--output-dir`, `-o`   | Destination directory                                                    | `~/Downloads/yt-helper` |
+| `--playlist`           | Process the whole playlist associated with a video link; `download` only | Off                     |
+| `--start`              | Start time; `download` only                                              | Beginning               |
+| `--end`                | End time; `download` only                                                | End of video            |
+| `--help`               | Show command help                                                        | —                       |
 
 ### Transcription
 
-| Option | Values / meaning | Default |
-| --- | --- | --- |
-| `--output-dir`, `-d` | Transcript destination directory | `~/Downloads/yt-helper` |
-| `--output`, `-o` | Explicit output file; unavailable for playlists | Named after the video |
-| `--format` | `txt` or `srt`; selected independently of the output filename | `txt` |
-| `--captions` | `manual`: human-made captions; `auto`: also allow generated captions; `none`: force ASR | `manual` |
-| `--lang` | Caption language, e.g. `en` or `zh-TW`; does not force the ASR language | Prefer the spoken language |
-| `--align` / `--no-align` | Align recognised text to audio, or use estimated timestamps | `--align` |
-| `--fill-gaps` | Keep captions and recognise uncaptioned stretches of at least 30 seconds | Off |
-| `--playlist` | Process the whole playlist associated with a video link | Off |
-| `--start` | Start time | Beginning |
-| `--end` | End time | End of video |
-| `--help` | Show command help | — |
+| Option                   | Values / meaning                                                                        | Default                    |
+| ------------------------ | --------------------------------------------------------------------------------------- | -------------------------- |
+| `--output-dir`, `-d`     | Transcript destination directory                                                        | `~/Downloads/yt-helper`    |
+| `--output`, `-o`         | Explicit output file; unavailable for playlists                                         | Named after the video      |
+| `--format`               | `txt` or `srt`; selected independently of the output filename                           | `txt`                      |
+| `--captions`             | `manual`: human-made captions; `auto`: also allow generated captions; `none`: force ASR | `manual`                   |
+| `--lang`                 | Caption language, e.g. `en` or `zh-TW`; does not force the ASR language                 | Prefer the spoken language |
+| `--align` / `--no-align` | Align recognised text to audio, or use estimated timestamps                             | `--align`                  |
+| `--fill-gaps`            | Keep captions and recognise uncaptioned stretches of at least 30 seconds                | Off                        |
+| `--playlist`             | Process the whole playlist associated with a video link                                 | Off                        |
+| `--start`                | Start time                                                                              | Beginning                  |
+| `--end`                  | End time                                                                                | End of video               |
+| `--help`                 | Show command help                                                                       | —                          |
 
 ## Examples
 
@@ -94,6 +95,10 @@ yt-helper transcribe --captions none --format srt --output ./transcript.srt \
 yt-helper download --start 1:00 --end 2:00 "https://youtu.be/dQw4w9WgXcQ"
 yt-helper transcribe --output-dir ./transcripts \
   "https://www.youtube.com/playlist?list=PLAYLIST_ID"
+
+# BiliBili: one part, or every part of the video (replace BV_ID).
+yt-helper transcribe "https://www.bilibili.com/video/BV_ID?p=2"
+yt-helper download --playlist "https://www.bilibili.com/video/BV_ID"
 ```
 
 ## Usage notes
@@ -104,9 +109,16 @@ yt-helper transcribe --output-dir ./transcripts \
   playlist ID process one video unless `--playlist` is supplied. Batch mode
   requires a playlist-only URL to queue a whole list. Playlist transcription
   continues after individual failures and fails if no videos succeed.
+- **BiliBili:** the built-in backend handles `bilibili.com/video/BV...` links,
+  including `?p=N` parts. `--playlist` processes every part of a multi-part
+  video, or the collection a single-part video belongs to. It works as an
+  anonymous visitor: quality is what BiliBili offers without a login (often
+  480p, sometimes 720p) and subtitles are usually withheld, so transcripts
+  normally come from ASR. Bangumi, courses, live streams, `av` ids, and
+  `b23.tv` short links use `yt-dlp`.
 - **Time ranges:** accept seconds (`90`), colon notation (`1:30`), or units
-  (`1h2m3s`). `--end` must be later than `--start`. Ranges require the built-in
-  YouTube backend and an indexed stream; no `yt-dlp` fallback is available.
+  (`1h2m3s`). `--end` must be later than `--start`. Ranges require a built-in
+  backend and an indexed stream; no `yt-dlp` fallback is available.
   Video may begin at the segment boundary before `--start`. URL timestamps
   do not trim media.
 - **Captions:** on the built-in backend, captions spanning less than 60% of the
@@ -120,17 +132,18 @@ yt-helper transcribe --output-dir ./transcripts \
 
 ## Cache and troubleshooting
 
-The built-in YouTube backend reuses completed transfer chunks and recognition
+The built-in backends reuse completed transfer chunks and recognition
 units after interruptions. Repeat the same command to resume available work.
 Eligible full-length failures fall back to `yt-dlp`; unavailable content is
-final. The built-in backend does not solve JavaScript challenges, generate PO
-tokens, or bypass bot verification.
+final. The built-in YouTube backend does not solve JavaScript challenges,
+generate PO tokens, or bypass bot verification. The built-in BiliBili backend
+does not log in or work around risk-control refusals (HTTP 412).
 
 Intermediate results are stored in `~/.cache/yt-helper`, or
 `$XDG_CACHE_HOME/yt-helper` when set. `yt-helper cache --clear` removes reusable
 progress, but keeps output files and separately cached model weights.
 
-For YouTube failures, run `yt-helper check "URL"` to compare backends. To update
+For YouTube or BiliBili failures, run `yt-helper check "URL"` to compare backends. To update
 `yt-dlp` and reinstall the CLI:
 
 ```bash

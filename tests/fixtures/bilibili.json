@@ -1,0 +1,119 @@
+{
+ "page": "<html><script>window.__INITIAL_STATE__={\"error\": {}, \"upData\": {\"name\": \"碧诗\"}, \"videoData\": {\"bvid\": \"BV1xx411c7mD\", \"title\": \"字幕君交流场所\", \"pages\": [{\"cid\": 62131, \"page\": 1, \"part\": \"\", \"duration\": 2055}]}};(function(){})();</script></html>",
+ "playurl": {
+  "code": 0,
+  "data": {
+   "timelength": 2055637,
+   "dash": {
+    "video": [
+     {
+      "id": 32,
+      "codecs": "hev1.1.6.L120.90",
+      "bandwidth": 69367,
+      "height": 384,
+      "frameRate": "15",
+      "mimeType": "video/mp4",
+      "SegmentBase": {
+       "Initialization": "0-1021",
+       "indexRange": "1022-5985"
+      },
+      "baseUrl": "https://media.invalid/video-32-hev1.m4s?deadline=2000000000"
+     },
+     {
+      "id": 32,
+      "codecs": "avc1.64001E",
+      "bandwidth": 155817,
+      "height": 384,
+      "frameRate": "14.925",
+      "mimeType": "video/mp4",
+      "SegmentBase": {
+       "Initialization": "0-1002",
+       "indexRange": "1003-5954"
+      },
+      "baseUrl": "https://media.invalid/video-32-avc1.m4s?deadline=2000000000"
+     },
+     {
+      "id": 32,
+      "codecs": "av01.0.01M.08.0.110.01.01.01.0",
+      "bandwidth": 206531,
+      "height": 384,
+      "frameRate": "15.009",
+      "mimeType": "video/mp4",
+      "SegmentBase": {
+       "Initialization": "0-987",
+       "indexRange": "1508-6471"
+      },
+      "baseUrl": "https://media.invalid/video-32-av01.m4s?deadline=2000000000"
+     },
+     {
+      "id": 16,
+      "codecs": "hev1.1.6.L120.90",
+      "bandwidth": 64231,
+      "height": 360,
+      "frameRate": "15",
+      "mimeType": "video/mp4",
+      "SegmentBase": {
+       "Initialization": "0-1020",
+       "indexRange": "1021-5984"
+      },
+      "baseUrl": "https://media.invalid/video-16-hev1.m4s?deadline=2000000000"
+     },
+     {
+      "id": 16,
+      "codecs": "avc1.64001E",
+      "bandwidth": 155622,
+      "height": 360,
+      "frameRate": "14.925",
+      "mimeType": "video/mp4",
+      "SegmentBase": {
+       "Initialization": "0-1029",
+       "indexRange": "1030-5981"
+      },
+      "baseUrl": "https://media.invalid/video-16-avc1.m4s?deadline=2000000000"
+     },
+     {
+      "id": 16,
+      "codecs": "av01.0.01M.08.0.110.01.01.01.0",
+      "bandwidth": 206445,
+      "height": 360,
+      "frameRate": "15.009",
+      "mimeType": "video/mp4",
+      "SegmentBase": {
+       "Initialization": "0-987",
+       "indexRange": "1508-6471"
+      },
+      "baseUrl": "https://media.invalid/video-16-av01.m4s?deadline=2000000000"
+     }
+    ],
+    "audio": [
+     {
+      "id": 30216,
+      "codecs": "mp4a.40.2",
+      "bandwidth": 68646,
+      "height": 0,
+      "frameRate": "",
+      "mimeType": "audio/mp4",
+      "SegmentBase": {
+       "Initialization": "0-932",
+       "indexRange": "933-5908"
+      },
+      "baseUrl": "https://media.invalid/audio-30216-mp4a.m4s?deadline=2000000000"
+     },
+     {
+      "id": 30232,
+      "codecs": "mp4a.40.2",
+      "bandwidth": 134695,
+      "height": 0,
+      "frameRate": "",
+      "mimeType": "audio/mp4",
+      "SegmentBase": {
+       "Initialization": "0-907",
+       "indexRange": "908-5883"
+      },
+      "baseUrl": "https://media.invalid/audio-30232-mp4a.m4s?deadline=2000000000"
+     }
+    ]
+   }
+  }
+ }
+}

@@ -69,11 +69,27 @@ class Target:
 
     @property
     def video_url(self) -> str:
-        return f"https://www.youtube.com/watch?v={self.video_id}"
+        return _site_url(self.video_id or "") or (
+            f"https://www.youtube.com/watch?v={self.video_id}"
+        )
 
     @property
     def playlist_url(self) -> str:
-        return f"https://www.youtube.com/playlist?list={self.playlist_id}"
+        return _site_url(self.playlist_id or "") or (
+            f"https://www.youtube.com/playlist?list={self.playlist_id}"
+        )
+
+
+# Keys of videos served by the BiliBili module; no YouTube id is this long.
+BILIBILI_PREFIX = "bilibili-"
+
+
+def _site_url(key: str) -> str | None:
+    if not key.startswith(BILIBILI_PREFIX):
+        return None
+    from yt_helper import bilibili
+
+    return bilibili.url_for(key)
 
 
 def parse_time(value: str) -> float:
@@ -98,19 +114,7 @@ def parse_target(url: str) -> Target:
     parsed = urlparse(url)
     hostname = (parsed.hostname or "").lower()
     plain = urlunparse(parsed._replace(fragment=""))
-    if hostname not in _YOUTUBE_HOSTS:
-        return Target(url=plain)
-
     query = parse_qs(parsed.query)
-    parts = [part for part in parsed.path.split("/") if part]
-    video_id = None
-    if hostname.endswith("youtu.be"):
-        video_id = parts[0] if parts else None
-    elif parsed.path == "/watch":
-        video_id = query.get("v", [None])[0]
-    elif len(parts) >= 2 and parts[0] in {"shorts", "live", "embed"}:
-        video_id = parts[1]
-
     start = None
     for key in ("t", "start"):
         if key in query:
@@ -119,6 +123,23 @@ def parse_target(url: str) -> Target:
             except ValueError:
                 continue
             break
+
+    from yt_helper import bilibili
+
+    found = bilibili.parse_url(parsed)
+    if found is not None:
+        return Target(url=plain, video_id=found[0], playlist_id=found[1], start=start)
+    if hostname not in _YOUTUBE_HOSTS:
+        return Target(url=plain)
+
+    parts = [part for part in parsed.path.split("/") if part]
+    video_id = None
+    if hostname.endswith("youtu.be"):
+        video_id = parts[0] if parts else None
+    elif parsed.path == "/watch":
+        video_id = query.get("v", [None])[0]
+    elif len(parts) >= 2 and parts[0] in {"shorts", "live", "embed"}:
+        video_id = parts[1]
 
     return Target(
         url=plain,
@@ -347,10 +368,18 @@ class Video:
     expires_at: float  # when the stream and caption URLs stop being valid
     streams: tuple[Stream, ...]
     captions: tuple[CaptionTrack, ...]
+    request_headers: dict[str, str] | None = None  # set by non-YouTube sites
+    display_id: str | None = None  # id shown in file names, if not `id`
 
     @property
     def headers(self) -> dict[str, str]:
-        return {"User-Agent": _CLIENTS[self.client]["context"]["userAgent"]}
+        return self.request_headers or {
+            "User-Agent": _CLIENTS[self.client]["context"]["userAgent"]
+        }
+
+    @property
+    def file_stem(self) -> str:
+        return f"{_safe_name(self.title)} [{self.display_id or self.id}]"
 
 
 _CODEC_NAMES = {"vp09": "vp9", "vp9": "vp9"}
@@ -443,6 +472,11 @@ def fetch_video(video_id: str, *, refresh: bool = False) -> Video:
     this process and in later commands, until its URLs expire. `refresh`
     means the cached access stopped working and must be replaced.
     """
+    if video_id.startswith(BILIBILI_PREFIX):
+        from yt_helper import bilibili
+
+        return bilibili.fetch_video(video_id, refresh=refresh)
+
     cache_path = _player_cache_path(video_id)
     if refresh:
         stale = _videos.pop(video_id, None)
@@ -544,6 +578,11 @@ def open_playlist(playlist_id: str) -> tuple[str, Iterator[PlaylistItem]]:
     page. When the iterator is exhausted the full listing is saved as a
     snapshot of what this run saw.
     """
+    if playlist_id.startswith(BILIBILI_PREFIX):
+        from yt_helper import bilibili
+
+        return bilibili.open_playlist(playlist_id)
+
     first_page = _innertube(
         "browse", {"browseId": f"VL{playlist_id}"}, _WEB_CLIENT, "1"
     )
@@ -670,6 +709,11 @@ def parse_json3(raw: bytes, source: str) -> list[Segment]:
 
 
 def fetch_caption(video: Video, track: CaptionTrack) -> list[Segment]:
+    if video.client == "bilibili":
+        from yt_helper import bilibili
+
+        return bilibili.fetch_caption(video, track)
+
     parsed = urlparse(track.url)
     query = {k: v[0] for k, v in parse_qs(parsed.query).items()}
     query["fmt"] = "json3"
@@ -709,17 +753,17 @@ def caption_gaps(
 
 # Codecs each container can carry without re-encoding.
 _COPY_CODECS = {
-    "mp4": {"avc1", "av01", "vp9", "mp4a", "opus"},
+    "mp4": {"avc1", "hevc", "av01", "vp9", "mp4a", "opus"},
     "m4a": {"mp4a"},
     "webm": {"vp9", "av01", "opus"},
-    "mkv": {"avc1", "av01", "vp9", "mp4a", "opus"},
+    "mkv": {"avc1", "hevc", "av01", "vp9", "mp4a", "opus"},
 }
 # At equal resolution: playback compatibility for mp4, native codec for webm,
 # smaller download for the same picture in mkv.
 _VIDEO_CODEC_ORDER = {
-    "mp4": ("avc1", "av01", "vp9"),
-    "webm": ("vp9", "av01", "avc1"),
-    "mkv": ("av01", "vp9", "avc1"),
+    "mp4": ("avc1", "hevc", "av01", "vp9"),
+    "webm": ("vp9", "av01", "avc1", "hevc"),
+    "mkv": ("av01", "hevc", "vp9", "avc1"),
 }
 _AUDIO_CODEC_ORDER = {
     "mp4": ("mp4a", "opus"),
@@ -916,9 +960,7 @@ def download(
     if ranged:
         range_tag = f" [{int(start or 0)}-{int(end or video.duration)}s]"
     output_dir.mkdir(parents=True, exist_ok=True)
-    output = (
-        output_dir / f"{_safe_name(video.title)} [{video.id}]{range_tag}.{container}"
-    )
+    output = output_dir / f"{video.file_stem}{range_tag}.{container}"
 
     # Each ranged stream starts at its own segment boundary; keep them in sync
     # by placing every input at its real distance from the earliest one.
@@ -1045,7 +1087,7 @@ def transcribe(
     range_end = video.duration if end is None else end
     if output_path is None:
         tag = f" [{int(range_start)}-{int(range_end)}s]" if start or end else ""
-        output_path = output_dir / f"{_safe_name(video.title)} [{video.id}]{tag}.{fmt}"
+        output_path = output_dir / f"{video.file_stem}{tag}.{fmt}"
 
     track = (
         None
@@ -1101,7 +1143,7 @@ def transcribe(
     started = time.monotonic()
 
     def on_segments(so_far: list[Segment]) -> None:
-        if not first_result:
+        if not first_result and so_far:
             first_result.append(time.monotonic() - started)
             notify(f"First segment after {first_result[0]:.1f}s; live text: {partial}")
         write_segments(so_far, partial, fmt)
