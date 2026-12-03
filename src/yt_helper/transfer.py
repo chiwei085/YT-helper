@@ -16,7 +16,7 @@ from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from http.client import HTTPException
 from pathlib import Path
-from threading import Lock
+from threading import Event, Lock
 from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
@@ -32,6 +32,10 @@ ATTEMPTS = 5
 
 Resolve = Callable[[bool], tuple[str, dict[str, str]]]
 Span = tuple[int, int]
+
+# Set by the caller when the user interrupts: worker threads never see Ctrl-C
+# themselves, so they check this before starting another chunk.
+cancelled = Event()
 
 # requests / bytes fetched / bytes reused from an earlier run
 stats: Counter[str] = Counter()
@@ -229,13 +233,19 @@ def download(
             on_bytes(sum(len(job.read_saved(index)) for index in job.done))
 
         def work(index: int) -> None:
+            if cancelled.is_set():
+                raise TransferError("The download was interrupted.")
             data = job.fetch(index)
             if on_bytes is not None:
                 on_bytes(len(data))
 
         missing = [index for index in range(len(job.chunks)) if index not in job.done]
-        with ThreadPoolExecutor(WORKERS) as pool:
+        pool = ThreadPoolExecutor(WORKERS)
+        try:
             list(pool.map(work, missing))
+        finally:
+            # On failure or interrupt, drop queued chunks; finished ones stay saved.
+            pool.shutdown(wait=True, cancel_futures=True)
     finally:
         job.close()
     return dest

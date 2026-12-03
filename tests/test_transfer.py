@@ -89,6 +89,31 @@ def test_expired_url_is_refreshed_without_losing_progress(tmp_path, monkeypatch)
     ]
 
 
+def test_interrupt_stops_queued_chunks_and_keeps_finished_ones(tmp_path, monkeypatch):
+    dest = tmp_path / "a.bin"
+    server = FakeServer(monkeypatch, {("url-0", 200): KeyboardInterrupt()})
+    with pytest.raises(KeyboardInterrupt):
+        transfer.download(dest, [(0, 511)], resolver([]), "id")
+    started = [r[1][0] for r in server.requests]
+    # The worker may have begun one more chunk before the queue was dropped,
+    # but the rest of the file is not fetched.
+    assert started[:3] == [0, 100, 200] and len(started) < 6
+    saved = set(started) - {200}
+
+    # A caller that was interrupted elsewhere stops every job the same way.
+    transfer.cancelled.set()
+    idle = FakeServer(monkeypatch)
+    with pytest.raises(TransferError, match="interrupted"):
+        transfer.download(dest, [(0, 511)], resolver([]), "id")
+    assert idle.requests == []
+
+    transfer.cancelled.clear()
+    resumed = FakeServer(monkeypatch)
+    transfer.download(dest, [(0, 511)], resolver([]), "id")
+    assert dest.read_bytes() == SOURCE
+    assert {r[1][0] for r in resumed.requests} == {0, 100, 200, 300, 400, 500} - saved
+
+
 def test_stream_yields_in_order_and_resumes_from_saved_bytes(tmp_path, monkeypatch):
     dest = tmp_path / "a.bin"
     FakeServer(monkeypatch)

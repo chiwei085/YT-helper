@@ -22,6 +22,7 @@ def isolated(tmp_path, monkeypatch):
     )
     youtube._videos.clear()
     transfer.stats.clear()
+    transfer.cancelled.clear()
 
 
 @pytest.fixture

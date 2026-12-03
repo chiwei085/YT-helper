@@ -991,18 +991,24 @@ def download(
         ) as bar,
         ThreadPoolExecutor(len(streams)) as pool,
     ):
-        files = list(
-            pool.map(
-                lambda pair: transfer.download(
-                    _stream_cache_path(video_id, pair[0], pair[1][3]),
-                    pair[1][2],
-                    _resolver(video_id, pair[0]),
-                    pair[0].identity + pair[1][3],
-                    bar.update,
-                ),
-                zip(streams, spans, strict=True),
+        transfer.cancelled.clear()  # a failure of the previous video is over
+        try:
+            files = list(
+                pool.map(
+                    lambda pair: transfer.download(
+                        _stream_cache_path(video_id, pair[0], pair[1][3]),
+                        pair[1][2],
+                        _resolver(video_id, pair[0]),
+                        pair[0].identity + pair[1][3],
+                        bar.update,
+                    ),
+                    zip(streams, spans, strict=True),
+                )
             )
-        )
+        except BaseException:
+            # Ctrl-C lands here, in the main thread; tell the workers.
+            transfer.cancelled.set()
+            raise
 
     range_tag = ""
     if ranged:
