@@ -17,6 +17,9 @@ def isolated(tmp_path, monkeypatch):
 
     monkeypatch.setattr(youtube, "CACHE_DIR", tmp_path / "cache")
     monkeypatch.setattr(transfer, "urlopen", no_network)
+    monkeypatch.setattr(
+        youtube, "_visitor_data", lambda _id, fresh=False: (None, False)
+    )
     youtube._videos.clear()
     transfer.stats.clear()
 

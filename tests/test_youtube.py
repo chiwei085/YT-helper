@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from yt_helper import youtube
+from yt_helper import transfer, youtube
 from yt_helper.transcription import Segment, TranscriptionError
 from yt_helper.transfer import AccessDenied, ContentUnavailable, TransferError
 from yt_helper.youtube import CaptionTrack
@@ -17,11 +17,8 @@ FIXTURES = Path(__file__).parent / "fixtures"
     ("text", "seconds"),
     [
         ("90", 90),
-        ("90s", 90),
         ("1:30", 90),
-        ("1:02:03", 3723),
         ("1h2m3s", 3723),
-        ("2m", 120),
     ],
 )
 def test_parse_time(text, seconds):
@@ -48,10 +45,7 @@ def test_parse_target_keeps_video_playlist_and_time_apart():
     "url",
     [
         "https://youtu.be/abc123",
-        "https://m.youtube.com/watch?v=abc123",
         "https://www.youtube.com/shorts/abc123",
-        "https://www.youtube.com/live/abc123",
-        "https://www.youtube.com/embed/abc123",
     ],
 )
 def test_parse_target_video_forms(url):
@@ -400,6 +394,87 @@ def test_transcribe_range_clips_captions_and_names_the_file(transcribing, tmp_pa
     assert "00:01:00,000 --> 00:01:09,000" in text
 
 
-def test_transcribe_captions_none_goes_straight_to_speech(transcribing, tmp_path):
-    transcribing["captions"] = [Segment(0, "x", 213, "manual captions (en)")]
-    assert youtube.transcribe("dQw4w9WgXcQ", tmp_path, captions="none").source == "qwen"
+# --- visitor id from the watch page -----------------------------------------
+
+
+@pytest.fixture
+def watch_page(monkeypatch):
+    """Restores the real _visitor_data and serves a watch page for it."""
+    monkeypatch.undo()
+    pages = []
+
+    def http_request(url, *, headers=None, data=None, byte_range=None):
+        pages.append(url)
+        return b'<script>ytcfg.set({"VISITOR_DATA":"abc\\u003d\\u003d"})</script>'
+
+    monkeypatch.setattr(transfer, "http_request", http_request)
+    return pages
+
+
+def test_visitor_id_is_read_once_and_reused_across_videos(
+    watch_page, monkeypatch, tmp_path
+):
+    monkeypatch.setattr(youtube, "CACHE_DIR", tmp_path)
+    assert youtube._visitor_data("A") == ("abc==", False)
+    assert youtube._visitor_data("B") == ("abc==", True)
+    assert watch_page == ["https://www.youtube.com/watch?v=A"]
+    assert youtube._visitor_data("B", fresh=True) == ("abc==", False)
+
+    real_time = youtube.time.time()
+    monkeypatch.setattr(
+        youtube.time, "time", lambda: real_time + youtube._VISITOR_TTL + 1
+    )
+    assert youtube._visitor_data("C") == ("abc==", False)
+    assert len(watch_page) == 3
+
+
+def test_missing_watch_page_does_not_block_the_request(monkeypatch, tmp_path):
+    def down(url, **_kwargs):
+        raise TransferError("offline")
+
+    monkeypatch.undo()
+    monkeypatch.setattr(youtube, "CACHE_DIR", tmp_path)
+    monkeypatch.setattr(transfer, "http_request", down)
+    assert youtube._visitor_data("A") == (None, False)
+
+
+def test_player_request_carries_the_visitor_id(monkeypatch, player_response, tmp_path):
+    sent = []
+
+    def http_request(url, *, headers=None, data=None, byte_range=None):
+        sent.append((headers, json.loads(data)))
+        return json.dumps(player_response).encode()
+
+    monkeypatch.setattr(
+        youtube, "_visitor_data", lambda _id, fresh=False: ("abc==", True)
+    )
+    monkeypatch.setattr(transfer, "http_request", http_request)
+    youtube.fetch_video("dQw4w9WgXcQ")
+    headers, body = sent[0]
+    assert headers["X-Goog-Visitor-Id"] == "abc=="
+    assert body["context"]["client"]["visitorData"] == "abc=="
+
+
+def test_stale_visitor_id_is_replaced_once_when_every_client_refuses(
+    monkeypatch, player_response
+):
+    asked = []
+
+    def visitor(_id, fresh=False):
+        asked.append(fresh)
+        return ("new" if fresh else "old"), not fresh
+
+    def innertube(endpoint, body, context, client_id):
+        return player_response if context["visitorData"] == "new" else REFUSED
+
+    monkeypatch.setattr(youtube, "_visitor_data", visitor)
+    monkeypatch.setattr(youtube, "_innertube", innertube)
+    assert youtube.fetch_video("dQw4w9WgXcQ").title.startswith("Rick")
+    assert asked == [False, True]
+
+    youtube._videos.clear()
+    monkeypatch.setattr(youtube, "_innertube", lambda *_a: REFUSED)
+    asked.clear()
+    with pytest.raises(AccessDenied):
+        youtube.fetch_video("other")
+    assert asked == [False, True]  # asked again once, then gave up

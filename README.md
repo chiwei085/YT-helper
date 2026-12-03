@@ -135,8 +135,10 @@ yt-helper download --playlist "https://www.bilibili.com/video/BV_ID"
 The built-in backends reuse completed transfer chunks and recognition
 units after interruptions. Repeat the same command to resume available work.
 Eligible full-length failures fall back to `yt-dlp`; unavailable content is
-final. The built-in YouTube backend does not solve JavaScript challenges,
-generate PO tokens, or bypass bot verification. The built-in BiliBili backend
+final. The built-in YouTube backend opens the watch page like a browser and
+sends the visitor id it receives with its player requests (cached for a few
+hours in the cache directory). It does not solve JavaScript challenges or
+generate PO tokens; a video that still asks for verification goes to `yt-dlp`. The built-in BiliBili backend
 does not log in or work around risk-control refusals (HTTP 412).
 
 Intermediate results are stored in `~/.cache/yt-helper`, or

@@ -230,12 +230,52 @@ def _innertube(
             "X-YouTube-Client-Name": client_id,
             "X-YouTube-Client-Version": context["clientVersion"],
             "Origin": "https://www.youtube.com",
+            **(
+                {"X-Goog-Visitor-Id": context["visitorData"]}
+                if context.get("visitorData")
+                else {}
+            ),
         },
     )
     try:
         return json.loads(raw)
     except ValueError as exc:
         raise TransferError("YouTube returned an unreadable response.") from exc
+
+
+_VISITOR_TTL = 6 * 3600
+
+
+def _visitor_data(video_id: str, *, fresh: bool = False) -> tuple[str | None, bool]:
+    """The visitor id YouTube gives a browser that opens the watch page.
+
+    Player requests without one are often answered with "confirm you're not
+    a bot". The id is reused across videos for a few hours, so the page (over
+    1 MB) is loaded about once per session. Returns (id, came from cache).
+    """
+    path = CACHE_DIR / "session.json"
+    if not fresh:
+        try:
+            saved = json.loads(path.read_text(encoding="utf-8"))
+            if time.time() - saved["t"] < _VISITOR_TTL:
+                return saved["visitor_data"], True
+        except (OSError, ValueError, KeyError):
+            pass
+    try:
+        page = transfer.http_request(
+            f"https://www.youtube.com/watch?v={video_id}",
+            headers={"User-Agent": _WEB_USER_AGENT, "Accept-Language": "en-US,en"},
+        ).decode("utf-8", errors="replace")
+        match = re.search(r'"VISITOR_DATA":"([^"]+)"', page)
+        value = json.loads(f'"{match[1]}"') if match else None
+    except (VideoDownloadError, ValueError):
+        value = None  # the request is still worth trying without it
+    if value:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            json.dumps({"t": time.time(), "visitor_data": value}), encoding="utf-8"
+        )
+    return value, False
 
 
 def _walk(node: Any, key: str) -> Iterator[Any]:
@@ -498,41 +538,49 @@ def fetch_video(video_id: str, *, refresh: bool = False) -> Video:
             return cached
 
     rejections: list[tuple[str, str]] = []
-    for client in _route_order(video_id):
-        definition = _CLIENTS[client]
-        response = _innertube(
-            "player",
-            {"videoId": video_id, "contentCheckOk": True, "racyCheckOk": True},
-            definition["context"],
-            definition["id"],
-        )
-        playability = response.get("playabilityStatus") or {}
-        status = playability.get("status", "")
-        reason = playability.get("reason") or status or "no playability status"
-        if status != "OK":
-            _record_route(client, video_id, "player", ok=False)
-            rejections.append((status, reason))
-            continue
+    for fresh in (False, True):
+        visitor, was_cached = _visitor_data(video_id, fresh=fresh)
+        rejections = []
+        for client in _route_order(video_id):
+            definition = _CLIENTS[client]
+            response = _innertube(
+                "player",
+                {"videoId": video_id, "contentCheckOk": True, "racyCheckOk": True},
+                {
+                    **definition["context"],
+                    **({"visitorData": visitor} if visitor else {}),
+                },
+                definition["id"],
+            )
+            playability = response.get("playabilityStatus") or {}
+            status = playability.get("status", "")
+            reason = playability.get("reason") or status or "no playability status"
+            if status != "OK":
+                _record_route(client, video_id, "player", ok=False)
+                rejections.append((status, reason))
+                continue
 
-        fetched_at = time.time()
-        video = _parse_video(response, client, fetched_at)
-        if (response.get("videoDetails") or {}).get("isLive"):
-            raise VideoDownloadError("Live streams are not handled by this path.")
-        if not video.streams:
-            _record_route(client, video_id, "player", ok=False)
-            rejections.append(("CHALLENGE", "only challenge-protected URLs"))
-            continue
+            fetched_at = time.time()
+            video = _parse_video(response, client, fetched_at)
+            if (response.get("videoDetails") or {}).get("isLive"):
+                raise VideoDownloadError("Live streams are not handled by this path.")
+            if not video.streams:
+                _record_route(client, video_id, "player", ok=False)
+                rejections.append(("CHALLENGE", "only challenge-protected URLs"))
+                continue
 
-        _record_route(client, video_id, "player", ok=True)
-        cache_path.parent.mkdir(parents=True, exist_ok=True)
-        cache_path.write_text(
-            json.dumps(
-                {"client": client, "fetched_at": fetched_at, "response": response}
-            ),
-            encoding="utf-8",
-        )
-        _videos[video_id] = video
-        return video
+            _record_route(client, video_id, "player", ok=True)
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            cache_path.write_text(
+                json.dumps(
+                    {"client": client, "fetched_at": fetched_at, "response": response}
+                ),
+                encoding="utf-8",
+            )
+            _videos[video_id] = video
+            return video
+        if not was_cached:
+            break  # a stale visitor id was not the reason; do not ask again
 
     statuses = {status for status, _ in rejections}
     reasons = "; ".join(dict.fromkeys(reason for _, reason in rejections))

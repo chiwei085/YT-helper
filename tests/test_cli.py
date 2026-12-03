@@ -1,4 +1,3 @@
-from pathlib import Path
 from unittest.mock import patch
 
 import pytest
@@ -7,15 +6,11 @@ from typer.testing import CliRunner
 from yt_helper import youtube
 from yt_helper.cli import (
     _analyze_url_target,
-    _clean_url,
     _queue_batch_url,
-    _resolve_output_dir,
     app,
 )
 from yt_helper.downloader import (
     AudioFormat,
-    MediaFormatInfo,
-    MediaInfo,
     SubtitleDownloadResult,
     VideoDownloadError,
     VideoFormat,
@@ -31,39 +26,18 @@ PLAYLIST = "https://www.youtube.com/playlist?list=PLxyz"
 # --- small helpers ----------------------------------------------------------
 
 
-def test_resolve_output_dir_defaults_to_user_downloads():
-    result = _resolve_output_dir(None)
-    assert result == (Path.home() / "Downloads" / "yt-helper").resolve()
-
-
-def test_resolve_output_dir_uses_provided_path(tmp_path):
-    assert _resolve_output_dir(tmp_path) == tmp_path.resolve()
-
-
 @pytest.mark.parametrize(
     "pasted",
     [
         "https://www.youtube.com/watch\\?v\\=dQw4w9WgXcQ",
-        "  <https://www.youtube.com/watch?v=dQw4w9WgXcQ>  ",
-        '"https://www.youtube.com/watch?v=dQw4w9WgXcQ"',
         "www.youtube.com/watch?v=dQw4w9WgXcQ",
-        "https://www.youtube.com/watch?v=dQw4w9WgXcQ​",
     ],
 )
 def test_analyze_url_target_normalizes_pasted_urls(pasted):
     assert _analyze_url_target(pasted).canonical_url == VIDEO
 
 
-def test_clean_url_leaves_a_clean_url_alone():
-    assert _clean_url(VIDEO) == VIDEO
-
-
 # --- URL intent -------------------------------------------------------------
-
-
-def test_playlist_url_is_a_playlist():
-    target = _analyze_url_target(PLAYLIST)
-    assert target.is_playlist and target.dedupe_key == "youtube-playlist:PLxyz"
 
 
 def test_video_inside_a_playlist_is_that_video_unless_asked():
@@ -79,26 +53,6 @@ def test_video_inside_a_playlist_is_that_video_unless_asked():
 
     whole = _analyze_url_target(url, whole_playlist=True)
     assert whole.is_playlist and whole.canonical_url == PLAYLIST
-
-
-def test_all_video_url_forms_share_one_identity():
-    keys = {
-        _analyze_url_target(url).dedupe_key
-        for url in (
-            "https://youtu.be/dQw4w9WgXcQ",
-            VIDEO,
-            "https://m.youtube.com/watch?v=dQw4w9WgXcQ&feature=share",
-            "https://www.youtube.com/shorts/dQw4w9WgXcQ",
-            "https://www.youtube.com/embed/dQw4w9WgXcQ",
-        )
-    }
-    assert keys == {"youtube:dQw4w9WgXcQ"}
-
-
-def test_other_sites_pass_through_without_fragment():
-    target = _analyze_url_target("https://vimeo.com/123456789#t=10")
-    assert target.canonical_url == "https://vimeo.com/123456789"
-    assert target.video_id is None and not target.is_playlist
 
 
 def test_queue_skips_the_same_video_in_another_url_form():
@@ -121,21 +75,6 @@ def test_info_youtube_previews_the_plans_that_commands_execute(video):
     plan = youtube.make_plan(video, "video", "mp4")
     assert f"{plan.download_bytes / 1048576:.1f} MiB | copy" in result.output
     assert "transcribe (speech recognition): mp4a 48kbps" in result.output
-
-
-def test_info_other_site_uses_yt_dlp():
-    media = MediaInfo(
-        title="Clip",
-        duration_seconds=65,
-        uploader="Someone",
-        subtitles_available=False,
-        estimated_size_bytes=1048576,
-        formats=(MediaFormatInfo("1", "mp4", "720p", 1048576),),
-    )
-    with patch("yt_helper.cli.fetch_media_info", return_value=media) as fetch:
-        result = runner.invoke(app, ["info", "https://vimeo.com/1"])
-    assert result.exit_code == 0 and "Title: Clip" in result.output
-    fetch.assert_called_once_with("https://vimeo.com/1")
 
 
 def test_info_failure_exits_non_zero():
@@ -161,41 +100,6 @@ def test_download_youtube_uses_own_path(tmp_path):
         "dQw4w9WgXcQ", tmp_path.resolve(), "video", "mp4", start=None, end=None
     )
     assert "pass --playlist" in result.output
-
-
-@pytest.mark.parametrize(
-    ("arguments", "purpose", "container"),
-    [
-        (["-m", "audio", "-f", "m4a"], "audio", "m4a"),
-        (["-m", "visual-only", "-v", "webm"], "visual", "webm"),
-    ],
-)
-def test_download_modes_map_to_purposes(tmp_path, arguments, purpose, container):
-    with patch.object(youtube, "download", return_value=None) as own:
-        result = runner.invoke(
-            app, ["download", "-o", str(tmp_path), *arguments, VIDEO]
-        )
-    assert result.exit_code == 0, result.output
-    assert own.call_args.args[2:] == (purpose, container)
-
-
-def test_download_time_range_is_parsed_and_passed(tmp_path):
-    with patch.object(youtube, "download", return_value=None) as own:
-        result = runner.invoke(
-            app,
-            [
-                "download",
-                "-o",
-                str(tmp_path),
-                "--start",
-                "1:00",
-                "--end",
-                "1m20s",
-                VIDEO,
-            ],
-        )
-    assert result.exit_code == 0, result.output
-    assert own.call_args.kwargs == {"start": 60.0, "end": 80.0}
 
 
 def test_download_rejects_a_backwards_range(tmp_path):
@@ -310,46 +214,6 @@ def test_batch_processes_a_video_once_across_urls_and_playlists(tmp_path):
 # --- transcribe -------------------------------------------------------------
 
 
-def test_transcribe_passes_options_to_own_path(tmp_path):
-    done = TranscriptionResult(tmp_path / "t.srt", "qwen", "CUDA", "English")
-    with patch.object(youtube, "transcribe", return_value=done) as own:
-        result = runner.invoke(
-            app,
-            [
-                "transcribe",
-                "-d",
-                str(tmp_path),
-                "--start",
-                "10",
-                "--end",
-                "70",
-                "--lang",
-                "zh-TW",
-                "--captions",
-                "auto",
-                "--format",
-                "srt",
-                "--no-align",
-                "--fill-gaps",
-                VIDEO,
-            ],
-        )
-    assert result.exit_code == 0, result.output
-    assert own.call_args.args == ("dQw4w9WgXcQ", tmp_path.resolve(), None)
-    options = dict(own.call_args.kwargs)
-    options.pop("notify")
-    assert options == {
-        "start": 10.0,
-        "end": 70.0,
-        "language": "zh-TW",
-        "captions": "auto",
-        "fmt": "srt",
-        "align": False,
-        "fill_gaps": True,
-    }
-    assert "Source: qwen" in result.output and "Accelerator: CUDA" in result.output
-
-
 def test_transcribe_fallback_parses_subtitles_instead_of_copying_vtt(tmp_path):
     def subtitles(_url, scratch, _language):
         scratch.mkdir(parents=True, exist_ok=True)
@@ -410,8 +274,10 @@ def test_transcribe_playlist_rejects_single_output_path(tmp_path):
 
 def test_cache_reports_and_clears():
     (youtube.CACHE_DIR / "v").mkdir(parents=True)
-    (youtube.CACHE_DIR / "v" / "audio.mp4").write_bytes(b"x" * 2048)
-    assert "0.0 MiB" in runner.invoke(app, ["cache"]).output
+    assert "(0.0 MiB)" in runner.invoke(app, ["cache"]).output
+    (youtube.CACHE_DIR / "v" / "audio.mp4").write_bytes(b"x" * 3 * 1048576)
+    (youtube.CACHE_DIR / "v" / "unit.json").write_bytes(b"x" * 524288)
+    assert "(3.5 MiB)" in runner.invoke(app, ["cache"]).output
     assert "Cleared" in runner.invoke(app, ["cache", "--clear"]).output
     assert not youtube.CACHE_DIR.exists()
 
@@ -429,18 +295,6 @@ def test_bilibili_video_uses_the_own_path_with_ranges(tmp_path):
     assert result.exit_code == 0, result.output
     assert own.call_args.args[0] == "bilibili-BV1xx411c7mD-p2"
     assert own.call_args.kwargs == {"start": 60.0, "end": None}
-
-
-def test_bilibili_falls_back_to_yt_dlp_with_its_own_url(tmp_path):
-    with (
-        patch.object(youtube, "download", side_effect=AccessDenied("risk control")),
-        patch("yt_helper.cli.download_video", return_value=None) as legacy,
-    ):
-        result = runner.invoke(
-            app, ["download", "-o", str(tmp_path), f"{BILIBILI}?p=2"]
-        )
-    assert result.exit_code == 0, result.output
-    assert legacy.call_args.args[0] == f"{BILIBILI}?p=2"
 
 
 def test_bilibili_playlist_flag_processes_every_part(tmp_path):

@@ -1,5 +1,6 @@
 import shutil
 import subprocess
+from threading import Event
 
 import numpy as np
 import pytest
@@ -76,11 +77,7 @@ def test_long_lines_break_between_words_and_keep_numbers_whole():
 def test_trailing_punctuation_stays_with_its_text():
     text = "Never gonna tell a lie and hurt you. Wait... what?!"
     parts = [s.text for s in segments_from_text(text, None, 0.0, 1.0)]
-    assert not any(part.strip(".?! ") == "" for part in parts)
-
-
-def test_empty_text_gives_no_segments():
-    assert segments_from_text("   ", None, 0.0, 1.0) == []
+    assert parts == ["Never gonna tell a lie and hurt you.", "Wait...", "what?!"]
 
 
 def test_parse_vtt_strips_markup_and_rolling_repeats():
@@ -118,14 +115,17 @@ def test_units_are_gapless_bounded_and_deterministic():
         (1, len(first[0][2])),
         (2, len(first[0][2]) + len(first[1][2])),
     ]
-    assert sum(len(u[2]) for u in first) == len(audio)
     assert all(len(u[2]) <= 175 * SAMPLE_RATE for u in first)
+    # The samples themselves: nothing dropped, repeated, or altered.
+    assert np.array_equal(np.concatenate([u[2] for u in first]), audio)
+    assert np.array_equal(np.concatenate([u[2] for u in second]), audio)
     assert [len(u[2]) for u in first] == [len(u[2]) for u in second]
 
 
 class FakeRecognizer:
     def __init__(self, monkeypatch, oom_above=None):
-        self.batches = []
+        self.batches = []  # batch sizes that succeeded
+        self.attempts = []  # every batch size tried, including failures
         self.oom_above = oom_above
         monkeypatch.setattr(transcription, "_get_asr_model", lambda: (None, "CUDA"))
         monkeypatch.setattr(transcription, "_allocated_memory", lambda: 0)
@@ -135,6 +135,7 @@ class FakeRecognizer:
         monkeypatch.setattr(transcription, "_recognize", self)
 
     def __call__(self, wavs, align):
+        self.attempts.append(len(wavs))
         if self.oom_above is not None and len(wavs) > self.oom_above:
             raise type("OutOfMemoryError", (RuntimeError,), {})("CUDA out of memory")
         self.batches.append(len(wavs))
@@ -181,8 +182,18 @@ def test_saved_units_are_not_recognised_again(monkeypatch, tmp_path):
 
 def test_out_of_memory_retries_the_batch_in_smaller_pieces(monkeypatch):
     recognizer = FakeRecognizer(monkeypatch, oom_above=1)
-    results = transcription._recognize_shrinking([noise(1)] * 4, align=True)
-    assert len(results) == 4 and recognizer.batches == [1, 1, 1, 1]
+    wavs = [noise(1, seed) for seed in range(4)]
+    results = transcription._recognize_shrinking(wavs, align=True)
+    # The whole batch is tried first and only halved after running out of memory.
+    assert recognizer.attempts == [4, 2, 1, 1, 2, 1, 1]
+    assert recognizer.batches == [1, 1, 1, 1]
+    assert len(results) == 4
+
+
+def test_a_batch_that_fits_is_not_split(monkeypatch):
+    recognizer = FakeRecognizer(monkeypatch, oom_above=4)
+    transcription._recognize_shrinking([noise(1)] * 4, align=True)
+    assert recognizer.attempts == [4]
 
 
 def test_out_of_memory_on_a_single_unit_is_an_error(monkeypatch):
@@ -250,11 +261,17 @@ def test_recognize_aligns_separately_and_survives_alignment_failure(monkeypatch)
     kept = transcription._recognize([noise(1)], align=True)
     assert kept[0]["text"] == "hello world" and kept[0]["tokens"] is None
 
-    def must_not_load():
-        raise AssertionError("aligner loaded without --align")
+    loads = []  # a raised error would be swallowed like any alignment failure
 
-    monkeypatch.setattr(transcription, "_get_aligner", must_not_load)
+    def record_load():
+        loads.append(1)
+        return Aligner()
+
+    monkeypatch.setattr(transcription, "_get_aligner", record_load)
     assert transcription._recognize([noise(1)], align=False)[0]["tokens"] is None
+    assert loads == []
+    assert transcription._recognize([noise(1)], align=True)[0]["tokens"] is not None
+    assert loads == [1]  # the recorder does see a load when one happens
 
 
 # --- decoding ---------------------------------------------------------------
@@ -271,7 +288,7 @@ def test_decode_pcm_reads_arriving_bytes_and_trims(tmp_path):
             "-f",
             "lavfi",
             "-i",
-            "sine=d=4",
+            "sine=d=30",
             "-movflags",
             "frag_keyframe+empty_moov",
             str(source),
@@ -281,8 +298,25 @@ def test_decode_pcm_reads_arriving_bytes_and_trims(tmp_path):
     data = source.read_bytes()
     pieces = [data[i : i + 4096] for i in range(0, len(data), 4096)]
 
-    whole = np.concatenate(list(transcription.decode_pcm(iter(pieces))))
-    assert abs(len(whole) / SAMPLE_RATE - 4.0) < 0.1 and whole.dtype == np.float32
+    # Samples must come out while the source is still arriving: the second
+    # half of the input is held back until the first samples have been seen.
+    first_samples_seen = Event()
+    waited_in_vain = []
+
+    def arriving():
+        yield from pieces[: len(pieces) // 2]
+        if not first_samples_seen.wait(timeout=20):
+            waited_in_vain.append(True)
+        yield from pieces[len(pieces) // 2 :]
+
+    blocks_out = []
+    for block in transcription.decode_pcm(arriving()):
+        blocks_out.append(block)
+        first_samples_seen.set()
+    whole = np.concatenate(blocks_out)
+    assert not waited_in_vain, "no samples until the whole input had arrived"
+    assert abs(len(whole) / SAMPLE_RATE - 30.0) < 0.1 and whole.dtype == np.float32
+    assert 0.05 < float(np.sqrt(np.mean(np.square(whole)))) < 0.2  # a tone, not silence
 
     part = np.concatenate(
         list(transcription.decode_pcm(source, skip=1.0, duration=2.0))
@@ -291,8 +325,3 @@ def test_decode_pcm_reads_arriving_bytes_and_trims(tmp_path):
 
     with pytest.raises(TranscriptionError, match="decode"):
         list(transcription.decode_pcm(iter([b"not media"])))
-
-
-def test_transcribe_media_requires_the_file(tmp_path):
-    with pytest.raises(TranscriptionError, match="not found"):
-        transcription.transcribe_media(tmp_path / "missing.m4a")

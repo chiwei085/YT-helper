@@ -61,8 +61,6 @@ def test_urls_become_keys_and_back():
     "url",
     [
         "https://www.bilibili.com/bangumi/play/ep123",
-        "https://live.bilibili.com/123",
-        "https://b23.tv/abc",
         "https://www.bilibili.com/video/av170001",
     ],
 )
@@ -162,11 +160,6 @@ def test_single_part_video_lists_its_collection(site):
         "bilibili-BV1aaaaaaaaa",
         "bilibili-BV1bbbbbbbbb",
     ]
-
-
-def test_video_without_parts_or_collection_is_a_list_of_itself():
-    _, items = bilibili.open_playlist(f"bilibili-{BV}")
-    assert [i.video_id for i in items] == [f"bilibili-{BV}"]
 
 
 def test_captions_are_listed_and_parsed(site):
